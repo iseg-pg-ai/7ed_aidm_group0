@@ -13,5 +13,6 @@ empty = listings.columns[listings.isna().all()]
 # listings.info()
 # print (len(empty), list(empty))
 
-print([i for i in listings.columns if "host" in i])
+host_columns = [i for i in listings.columns if "host" in i]
+print (len(host_columns), host_columns)
 
