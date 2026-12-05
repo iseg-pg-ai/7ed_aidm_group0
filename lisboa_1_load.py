@@ -67,7 +67,7 @@ cols_to_keep = ["id", "license", "host_id", "calculated_host_listings_count",
 print(f"Primeiras 10 linhas das colunas selecionadas:")
 print(listings[cols_to_keep].head(10))
 
-# --- Converter datas para o formato correcto ---
+# --- Verificação da leitura das datas das reviews ---
 first_review_date_conversion = pd.to_datetime(listings["first_review"])
 print(f"First Review - Conversão para formato: {first_review_date_conversion.dtype}")
 print(f"First Review - Entradas sem data: Antes: {listings["first_review"].isna().sum()}. Depois:{first_review_date_conversion.isna().sum()}")
@@ -77,13 +77,10 @@ print(f"First Review - Data mais recente: {first_review_date_conversion.max()}")
 
 last_review_date_conversion = pd.to_datetime(listings["last_review"])
 print(f"Last Review - Conversão para formato: {last_review_date_conversion.dtype}")
-print(f"Last Review - Entradas sem data: Antes: {listings["first_review"].isna().sum()}. Depois:{last_review_date_conversion.isna().sum()}")
+print(f"Last Review - Entradas sem data: Antes: {listings["last_review"].isna().sum()}. Depois:{last_review_date_conversion.isna().sum()}")
 
 print(f"Last Review - Data mais antiga: {last_review_date_conversion.min()}")
 print(f"Last Review - Data mais recente: {last_review_date_conversion.max()}")
-
-
-
 
     
 
