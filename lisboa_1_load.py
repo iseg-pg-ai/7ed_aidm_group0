@@ -6,6 +6,12 @@ import pandas as pd
 
 DATA = Path(__file__).parent / "data"
 
+def titulo(texto):
+    """Imprime uma linha em branco e o título de secção"""
+    print()
+    print(f"=== {texto} ===")
+    print()
+
 # --- Ler os ficheiros ---
 # Anúncios recolhidos de 19 a 22 set 2026; RNAL descarregado a 3 dez 2026.
 
@@ -14,17 +20,22 @@ rnal = pd.read_csv(DATA / "Alojamento_Local.csv", low_memory=False)
 
 # --- Primeiro olhar ---
 # (tamanho das tabelas, colunas vazias)
+titulo("Primeiro olhar")
 
 empty = listings.columns[listings.isna().all()]
-print(f"Colunas completamente vazias: {len(empty)}: {empty}")
+print(f"Colunas completamente vazias: {len(empty)}") 
+print(empty)
+
+titulo("Shapes de ambos os datasets")
 
 print(f"AirBnB dataset shape: {listings.shape}")
 print(f"RNAL shape: {rnal.shape}")
 
-# listings.info()
 
 # --- Filtrar apenas o concelho de Lisboa, só nos anúncios AirBnB ---
 # O dataset contém os concelhos vizinhos, por isso foram removidos.
+
+titulo("Filtrar apenas o concelho de Lisboa, só nos anúncios AirBnB")
 
 mask = listings["neighbourhood_group_cleansed"] == "Lisboa"
 print(f"Número de anúncios antes da filtragem: {len(listings)}")
@@ -36,6 +47,8 @@ print(f"Número de anúncios depois da filtragem: {len(listings)}")
 # --- Preço como número ---
 # O price é uma string ("$1,046.33"). Convertemos para float.
 
+titulo("Preço como número")
+
 clean_price = listings["price"].str.replace("$", "").str.replace(",", "")
 listings["price_num"] = clean_price.astype(float)
 
@@ -45,6 +58,8 @@ print(listings[["price", "price_num"]].head())
 
 # Verificar se a conversão de valores de milhar (com ",") é bem feita.
 # Um número fica com os mesmos dígitos depois da conversão.
+
+titulo("Verificar se a conversão de valores de milhar é bem feita.")
 
 price_mask = listings["price_num"] > 1000
 expensive = listings[price_mask]
@@ -59,6 +74,8 @@ print(f"Preços mínimo e máximo encontrados: {listings["price_num"].min()}, {l
 
 # --- Corrigir nomes de freguesias ---
 
+titulo("Corrigir nomes de freguesias")
+
 correccoes = {"Misericrdia": "Misericórdia",
               "Santo Antnio": "Santo António",
               "So Vicente": "São Vicente",
@@ -69,14 +86,21 @@ correccoes = {"Misericrdia": "Misericórdia",
               "So Domingos de Benfica": "São Domingos de Benfica"}
 
 listings["neighbourhood_cleansed_ok"] = listings["neighbourhood_cleansed"].replace(correccoes)
-print("Comparar freguesias antes e depois:")
 print(listings[["neighbourhood_cleansed", "neighbourhood_cleansed_ok"]].head(20))
+
+titulo("Comparar antes e depois da correcção")
+
 print(f"Nº freguesias - Antes:")
+print()
 print(listings["neighbourhood_cleansed"].value_counts()) 
+print()
 print(f"Nº freguesias - Depois:")
+print()
 print(listings["neighbourhood_cleansed_ok"].value_counts())
 
 # --- Colunas a guardar ---
+
+titulo("Colunas a guardar")
 
 cols_to_keep = ["id", 
                 "license", "host_id", 
@@ -99,6 +123,7 @@ cols_to_keep = ["id",
 print(f"Primeiras 10 linhas das colunas selecionadas:")
 print(listings[cols_to_keep].head(10))
 
+titulo("Tipos de dados das colunas guardadas")
 
 tipos = {"id": "identificador", 
         "license": "identificador",
@@ -124,6 +149,8 @@ for coluna, tipo in tipos.items():
 
 # --- Verificação da leitura das datas das reviews ---
 
+titulo("Verificação da leitura das datas das reviews")
+
 first_review_date_conversion = pd.to_datetime(listings["first_review"])
 print(f"First Review - Conversão para formato: {first_review_date_conversion.dtype}")
 print(f"First Review - Entradas sem data: Antes: {listings["first_review"].isna().sum()}. Depois:{first_review_date_conversion.isna().sum()}")
@@ -137,6 +164,11 @@ print(f"Last Review - Entradas sem data: Antes: {listings["last_review"].isna().
 
 print(f"Last Review - Data mais antiga: {last_review_date_conversion.min()}")
 print(f"Last Review - Data mais recente: {last_review_date_conversion.max()}")
+
+
+# --- Gravar nova tabela em ficheiro csv ---
+
+titulo("Gravar nova tabela em ficheiro csv")
 
 loaded = listings[cols_to_keep]
 print(f"Tabela a gravar: {loaded.shape}")
