@@ -57,17 +57,50 @@ print(f"Total linhas vazias: price: {(listings["price"].isna().sum())}, price_nu
 print(f"Preços mínimo e máximo encontrados: {listings["price_num"].min()}, {listings["price_num"].max()}")
 
 
+# --- Corrigir nomes de freguesias ---
+
+correccoes = {"Misericrdia": "Misericórdia",
+              "Santo Antnio": "Santo António",
+              "So Vicente": "São Vicente",
+              "Penha de Frana": "Penha de França",
+              "Parque das Naes": "Parque das Nações",
+              "Alcntara": "Alcântara",
+              "Belm": "Belém",
+              "So Domingos de Benfica": "São Domingos de Benfica"}
+
+listings["neighbourhood_cleansed_ok"] = listings["neighbourhood_cleansed"].replace(correccoes)
+print("Comparar freguesias antes e depois:")
+print(listings[["neighbourhood_cleansed", "neighbourhood_cleansed_ok"]].head(20))
+print(f"Nº freguesias - Antes:")
+print(listings["neighbourhood_cleansed"].value_counts()) 
+print(f"Nº freguesias - Depois:")
+print(listings["neighbourhood_cleansed_ok"].value_counts())
+
 # --- Colunas a guardar ---
 
-cols_to_keep = ["id", "license", "host_id", "calculated_host_listings_count",
-                 "neighbourhood_group_cleansed", "neighbourhood_cleansed", "room_type",
-                   "price_num", "accommodates", "first_review", "last_review", "availability_365",
-                   "number_of_reviews_ltm", "property_type", "name", "latitude", "longitude"]
+cols_to_keep = ["id", 
+                "license", "host_id", 
+                "calculated_host_listings_count",
+                "neighbourhood_group_cleansed",
+                "neighbourhood_cleansed",
+                "neighbourhood_cleansed_ok",
+                "room_type",
+                "price_num",
+                "accommodates",
+                "first_review",
+                "last_review",
+                "availability_365",
+                "number_of_reviews_ltm",
+                "property_type",
+                "name",
+                "latitude",
+                "longitude"]
 
 print(f"Primeiras 10 linhas das colunas selecionadas:")
 print(listings[cols_to_keep].head(10))
 
 # --- Verificação da leitura das datas das reviews ---
+
 first_review_date_conversion = pd.to_datetime(listings["first_review"])
 print(f"First Review - Conversão para formato: {first_review_date_conversion.dtype}")
 print(f"First Review - Entradas sem data: Antes: {listings["first_review"].isna().sum()}. Depois:{first_review_date_conversion.isna().sum()}")
@@ -81,12 +114,6 @@ print(f"Last Review - Entradas sem data: Antes: {listings["last_review"].isna().
 
 print(f"Last Review - Data mais antiga: {last_review_date_conversion.min()}")
 print(f"Last Review - Data mais recente: {last_review_date_conversion.max()}")
-
-    
-
-    
-
-
 
 
 
