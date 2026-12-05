@@ -21,6 +21,7 @@ print(f"Colunas completamente vazias: {len(empty)}: {empty}")
 print(f"AirBnB dataset shape: {listings.shape}")
 print(f"RNAL shape: {rnal.shape}")
 
+# listings.info()
 
 # --- Filtrar apenas o concelho de Lisboa, só nos anúncios AirBnB ---
 # O dataset contém os concelhos vizinhos, por isso foram removidos.
@@ -42,18 +43,38 @@ print(f"Novo data type do preço: {listings["price_num"].dtype}")
 print(f"Antes e depois da conversão para float:") 
 print(listings[["price", "price_num"]].head())
 
+# Verificar se a conversão de valores de milhar (com ",") é bem feita.
+# Um número fica com os mesmos dígitos depois da conversão.
+
+price_mask = listings["price_num"] > 1000
+expensive = listings[price_mask]
+print(f"Alguns valores > 1000:")
+print(expensive[["price", "price_num"]].head())
+print(f"Total valores > 1000 encontrados no dataset: {price_mask.sum()}")
+print(f"Total valores > 1000 contidos na filtragem: {len(expensive)}")
+
 print(f"Total linhas vazias: price: {(listings["price"].isna().sum())}, price_num: {(listings["price_num"].isna().sum())}")
 print(f"Preços mínimo e máximo encontrados: {listings["price_num"].min()}, {listings["price_num"].max()}")
 
 
 # --- Colunas a guardar ---
-# Proposta, ainda por combinar com o grupo.
 
 cols_to_keep = ["id", "license", "host_id", "calculated_host_listings_count",
-                 "neighbourhood_group_cleansed", "neighbourhood_cleansed", "room_type", "price_num"]
+                 "neighbourhood_group_cleansed", "neighbourhood_cleansed", "room_type",
+                   "price_num", "accommodates", "first_review", "last_review", "availability_365",
+                   "number_of_reviews_ltm", "property_type", "name", "latitude", "longitude"]
 
 print(f"Primeiras 10 linhas das colunas selecionadas:")
 print(listings[cols_to_keep].head(10))
+
+
+
+
+    
+
+    
+
+
 
 
 
