@@ -99,6 +99,29 @@ cols_to_keep = ["id",
 print(f"Primeiras 10 linhas das colunas selecionadas:")
 print(listings[cols_to_keep].head(10))
 
+
+tipos = {"id": "identificador", 
+        "license": "identificador",
+        "host_id": "identificador", 
+        "calculated_host_listings_count": "contagem",
+        "neighbourhood_group_cleansed": "categoria",
+        "neighbourhood_cleansed": "categoria",
+        "neighbourhood_cleansed_ok": "categoria",
+        "room_type": "categoria",
+        "price_num": "medida",
+        "accommodates": "contagem",
+        "first_review": "data (temporal)",
+        "last_review": "data (temporal)",
+        "availability_365": "contagem",
+        "number_of_reviews_ltm": "contagem",
+        "property_type": "categoria",
+        "name": "texto livre",
+        "latitude": "medida",
+        "longitude": "medida"}
+
+for coluna, tipo in tipos.items():
+    print(f"{coluna} | {tipo} | {listings[coluna].dtype}")
+
 # --- Verificação da leitura das datas das reviews ---
 
 first_review_date_conversion = pd.to_datetime(listings["first_review"])
