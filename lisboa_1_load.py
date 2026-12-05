@@ -115,5 +115,9 @@ print(f"Last Review - Entradas sem data: Antes: {listings["last_review"].isna().
 print(f"Last Review - Data mais antiga: {last_review_date_conversion.min()}")
 print(f"Last Review - Data mais recente: {last_review_date_conversion.max()}")
 
+loaded = listings[cols_to_keep]
+print(f"Tabela a gravar: {loaded.shape}")
+loaded.to_csv(DATA / "1_loaded.csv", index=False)
+
 
 
