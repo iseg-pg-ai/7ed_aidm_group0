@@ -11,5 +11,17 @@ def titulo(texto):
 
 df = pd.read_csv(DATA / "1_loaded.csv", parse_dates=["first_review", "last_review"])
 
-print(df.shape)
-print(df.dtypes)
+
+hotel_room =  df["room_type"].str.contains("Hotel", case=False)
+hotel_property = df["property_type"].str.contains("Hotel", case=False)
+
+e_hotel = hotel_room | hotel_property
+print(e_hotel.sum())
+
+df["flag_hotel"] = e_hotel
+print(df["flag_hotel"].value_counts())
+print()
+print(df[df["flag_hotel"]]["property_type"].value_counts())
+print(df[df["flag_hotel"]]["property_type"].value_counts().sum())
+
+
