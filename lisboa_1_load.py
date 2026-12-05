@@ -86,9 +86,6 @@ correccoes = {"Misericrdia": "Misericórdia",
               "So Domingos de Benfica": "São Domingos de Benfica"}
 
 listings["neighbourhood_cleansed_ok"] = listings["neighbourhood_cleansed"].replace(correccoes)
-print(listings[["neighbourhood_cleansed", "neighbourhood_cleansed_ok"]].head(20))
-
-titulo("Comparar antes e depois da correcção")
 
 print(f"Nº freguesias - Antes:")
 print()
