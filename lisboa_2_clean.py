@@ -2,7 +2,7 @@ import pandas as pd
 from pathlib import Path
 
 pd.set_option("display.max_columns", None)   # mostrar todas as colunas, sem "..."
-pd.set_option("display.width", 250)          # deixar a linha ir até 250 caracteres
+pd.set_option("display.width", 500)          # deixar a linha ir até 250 caracteres
 
 DATA = Path(__file__).parent / "data"
 
@@ -110,13 +110,39 @@ print(resumo[em_duvida].head(10))
 # O host 681370930 tem 4 anúncios que parecem ser quartos diferentes na mesma casa.
 # Os quatro grupos partilham a licença 46273/AL
 # Licenças diferentes querem dizer casas diferentes. A mesma licença nao significa o mesmo quarto,
-# porque uma licença pode cobrir um prédio ou um B&B inteiro em que vários quartos são aligados de forma independente.
+# porque uma licença pode cobrir um prédio ou um B&B inteiro em que vários quartos são alugados de forma independente.
 
-print("71 grupos de suspeitos (202 anúncios)")
-print("31 diferentes, 32 provavelmente diferentes, 8 em dúvida, 0 provavelmente o mesmo")
-
+# 71 grupos de suspeitos (202 anúncios)
+# 31 diferentes, 32 provavelmente diferentes, 8 em dúvida, 0 provavelmente o mesmo
 # 8 ficam em dúvida devido à ausência de datas (ex: host_id: 681370930 license: 46273/AL)
 
+# Conclusão:
+# nenhum grupo saiu 'provavelmente o mesmo', 
+# por isso não marcamos nenhum anúncio como duplicado; os 8 'em dúvida' ficam, por falta de datas
+
+
+# --- Que hotéis têm licença AL? ---
+# Encontramos alojamentos locais que se fazem rotular de hotel
+
+titulo('Que "hotéis" têm licença AL?' )
+
+tem_al = df["license"].str.contains("/AL", na=False)
+
+# O rótulo é o anfitrião que escolhe, mas a licença é que manda (RNAL).
+# Portanto: o anfitrião pode escolher "boutique hotel", mas a licença diz que é AL (iremos confirmar na fase de join)
+
+hotel_sem_al = e_hotel & ~tem_al    # não tem licença AL e é marcado como hotel
+hotel_com_al = e_hotel & tem_al     # tem licença AL, mas tem rótulo hotel
+
+print(df[hotel_com_al]["property_type"].value_counts())
+print()
+print(f"Hotel com AL: {hotel_com_al.sum()} | Hotel sem AL: {hotel_sem_al.sum()}")
+
+# de 424 anúncios marcados como hotel, 190 parecem ser AL (424 - 234 = 190)
+# Portanto, actualizamos a coluna "flag_hotel"
+
+df["flag_hotel"] = hotel_sem_al
+print(df["flag_hotel"].value_counts())
 
 
 
