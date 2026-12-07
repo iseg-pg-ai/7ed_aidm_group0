@@ -213,7 +213,25 @@ print((pd.crosstab(df["flag_fechado"], df["price_num"].isna(),
 # limite: 583 anúncios sem preço têm dias livres; o fecho não os explica (ficam vazios na mesma)
 
 
+# --- Preços estranhos  ---
 
+titulo("Preços estranhos")
+
+q1 = df["price_num"].quantile(0.25)
+q3 = df["price_num"].quantile(0.75)
+
+iqr = q3 - q1
+baixo = q1 - 1.5 * iqr
+alto = q3 + 1.5 * iqr
+
+print("Calcular quartis:")
+print(f"q1: {q1}, q3: {q3}, iqr: {iqr}, baixo: {baixo}, alto: {alto}")
+print()
+
+df["flag_preco"] = (df["price_num"] < baixo) | (df["price_num"] > alto)
+
+print(f"Total preços estranhos encontrados: {df["flag_preco"].sum()}")
+print(df[df["flag_preco"]]["price_num"].head())
 
 
 
