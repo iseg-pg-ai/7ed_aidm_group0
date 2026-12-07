@@ -210,6 +210,9 @@ print((pd.crosstab(df["flag_fechado"], df["price_num"].isna(),
                    rownames=["fechado"], colnames=["sem preço"], normalize="index") * 100).round(1))
 # price_num: deixar vazio — 97% dos anúncios provavelmente fechados não têm preço na coluna price_num.
 # preencher inventava preços para casas que provavelmente não estão a alugar
+# limite: 583 anúncios sem preço têm dias livres; o fecho não os explica (ficam vazios na mesma)
+
+
 
 
 
