@@ -229,9 +229,26 @@ print(f"q1: {q1}, q3: {q3}, iqr: {iqr}, baixo: {baixo}, alto: {alto}")
 print()
 
 df["flag_preco"] = (df["price_num"] < baixo) | (df["price_num"] > alto)
+caro = df["price_num"] > 1000
 
 print(f"Total preços estranhos encontrados: {df["flag_preco"].sum()}")
-print(df[df["flag_preco"]]["price_num"].head())
+print(f"Total preços estranhos encontrados acima de 1000: {df["flag_preco"][caro].sum()}")
 
 
+comparar = ["name", "host_id", "id", "room_type", "accommodates", "availability_365",
+             "number_of_reviews_ltm", "price_num"]
+print(df[df["flag_preco"]].sort_values("price_num", ascending=False)[comparar].head(20))
+
+# exemplo verificado no site (7 dez): id 7750915, 2396.80 em set. com mínimo de 15 noites e 0 noites ocupadas;
+# em dez. aceita 5 noites por ~100€/noite -> o preço de setembro era provavelmente um bloqueio temporário
+
+# 19 dos 20 anúncios mais caros pertencem ao mesmo host (681544290). Vamos removê-lo do próximo print.
+
+
+remover_host = df["host_id"] != 681544290
+mascara = caro & remover_host
+print()
+print("Resultados sem o host 681544290:")
+print(f"Total preços estranhos encontrados acima de 1000: {mascara.sum()}")
+print(df[mascara].sort_values("price_num", ascending=False)[comparar].head(20))
 
