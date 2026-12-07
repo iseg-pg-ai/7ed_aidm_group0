@@ -1,6 +1,9 @@
 import pandas as pd
 from pathlib import Path
 
+pd.set_option("display.max_columns", None)   # mostrar todas as colunas, sem "..."
+pd.set_option("display.width", 250)          # deixar a linha ir até 250 caracteres
+
 DATA = Path(__file__).parent / "data"
 
 def titulo(texto):
@@ -11,10 +14,10 @@ def titulo(texto):
 
 df = pd.read_csv(DATA / "1_loaded.csv", parse_dates=["first_review", "last_review"])
 
-
+# df.info()
 # --- Marcar hotéis ---
 
-titulo("Filtrar hotéis")
+titulo("Marcar hotéis")
 
 hotel_room =  df["room_type"].str.contains("Hotel", case=False)
 hotel_property = df["property_type"].str.contains("Hotel", case=False)
@@ -38,6 +41,35 @@ titulo("Ocorrências dentro da coluna room_type:")
 print(df[df["flag_hotel"]]["room_type"].value_counts())
 
 print(f"Total: {df[df['flag_hotel']]["room_type"].value_counts().sum()}")
+
+
+# --- Marcar duplicados ---
+
+titulo("Marcar duplicados")
+
+# Verificar se existem linhas ou id's repetidos
+print(f"Total ids duplicados: {df["id"].duplicated().sum()}")
+print(f"Total de linhas duplicadas: {df.duplicated().sum()}")
+
+# # Encontrar suspeitos
+colunas_gemeos = ["host_id", "latitude", "longitude", "name", "room_type"]
+pistas= ["license", "accommodates", "property_type", "first_review", "last_review", "id", "price_num"]
+gemeos = df.duplicated(subset=colunas_gemeos, keep=False)
+print("20 possíveis suspeitos, com respectivas colunas de interesse lado a lado:")
+print(df[gemeos].sort_values(colunas_gemeos)[colunas_gemeos + pistas].head(20))
+
+# nota para depois: comparar disparidade de preços entre gémeos
+
+
+
+
+
+
+
+
+
+
+
 
 
 
