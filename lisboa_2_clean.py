@@ -163,7 +163,19 @@ df["flag_sem_reviews_12m"] = flag_sem_reviews_12m
 df["flag_fechado"] = flag_fechado
 df["flag_inactivo"] = inactivo
 
-df.info()
+
+# --- Resumo das marcas ---
+
+# Daqui temos que decidir que marcas retiram anúncios que não contam como Alojamento Local
+# Sugestão: flag_hotel e flag_inactivo
+# Motivo 1: um hotel tem licença noutro registo, por isso pareceria incumpridor sem o ser
+# Motivo 2: um anúncio provavelmente parado, parado e sem hóspedes, não está realmente no mercado
+# flag_fechado pode acidentalmente incluir anúncios muito activos, cheios o ano todo
+
+titulo("Resumo das marcas")
+
+marcas = ["flag_hotel", "flag_sem_reviews_12m", "flag_fechado", "flag_inactivo"]
+print(df[marcas].sum())
 
 
 
