@@ -60,6 +60,62 @@ print(df[gemeos].sort_values(colunas_gemeos)[colunas_gemeos + pistas].head(20))
 
 # nota para depois: comparar disparidade de preços entre gémeos
 
+# --- Tratar licenças "Exempt" ---
+# Converter para NaN
+
+titulo('Tratar licenças "Exempt"')
+
+print(f"Vazios antes: {df["license"].isna().sum()}")
+df["license_num"] = df["license"].where(df["license"] != "Exempt")
+print(f"Vazios depois: {df["license_num"].isna().sum()}")
+
+resumo = df[gemeos].groupby(colunas_gemeos).agg(
+    licencas = ("license_num", "nunique"),
+    lotacoes = ("accommodates", "nunique"),
+    com_datas = ("first_review", "count"),
+    anuncios = ("first_review", "size"),
+    inicio_mais_tarde = ("first_review", "max"),
+    fim_mais_cedo = ("last_review", "min"),
+    preco_min = ("price_num", "min"),
+    preco_max = ("price_num", "max"),
+    )
+
+print(resumo["anuncios"].value_counts().sort_index())
+
+
+# --- Função para classificar anúncios: diferente, em dúvida ou provavelmente o mesmo ---
+
+def classificar(grupo):
+    if grupo["licencas"] > 1:
+        return "diferente"
+    elif grupo["lotacoes"] > 1:
+        return "diferente"
+    elif grupo["com_datas"] < grupo["anuncios"]:
+        return "em dúvida"
+    elif grupo["inicio_mais_tarde"] <= grupo["fim_mais_cedo"]:
+        return "provavelmente diferente"
+    else:
+        return "provavelmente o mesmo"
+
+resumo["leitura"] = resumo.apply(classificar, axis=1)
+
+titulo("Classificação dos candidatos a duplicados")
+print(resumo["leitura"].value_counts())
+
+titulo("Listar anúncios em dúvida")
+
+em_duvida = resumo["leitura"] == "em dúvida"
+print(resumo[em_duvida].head(10))
+
+# O host 681370930 tem 4 anúncios que parecem ser quartos diferentes na mesma casa.
+# Os quatro grupos partilham a licença 46273/AL
+# Licenças diferentes querem dizer casas diferentes. A mesma licença nao significa o mesmo quarto,
+# porque uma licença pode cobrir um prédio ou um B&B inteiro em que vários quartos são aligados de forma independente.
+
+print("71 grupos de suspeitos (202 anúncios)")
+print("31 diferentes, 32 provavelmente diferentes, 8 em dúvida, 0 provavelmente o mesmo")
+
+# 8 ficam em dúvida devido à ausência de datas (ex: host_id: 681370930 license: 46273/AL)
 
 
 
