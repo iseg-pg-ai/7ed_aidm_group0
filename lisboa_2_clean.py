@@ -145,7 +145,25 @@ df["flag_hotel"] = hotel_sem_al
 print(df["flag_hotel"].value_counts())
 
 
+# --- Marcar anúncios inactivos ---
 
+titulo("Marcar anúncios inactivos")
+
+flag_sem_reviews_12m = df["number_of_reviews_ltm"] == 0
+flag_fechado = df["availability_365"] == 0
+inactivo = flag_sem_reviews_12m & flag_fechado
+
+print(f"Nº anúncios sem reviews nos últimos 12 meses: {flag_sem_reviews_12m.sum()}")
+print(f"Nº anúncios sem disponibilidade nos próximos 365 dias: {flag_fechado.sum()}")
+print(f"Nº anúncios sem reviews no último ano, nem disponibilidade no próximo: {inactivo.sum()}")
+
+# Adicionar colunas novas ao dataframe
+
+df["flag_sem_reviews_12m"] = flag_sem_reviews_12m
+df["flag_fechado"] = flag_fechado
+df["flag_inactivo"] = inactivo
+
+df.info()
 
 
 
