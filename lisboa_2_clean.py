@@ -199,7 +199,17 @@ print(f"Os anúncios sem primeira review também têm 0 reviews nos últimos 12 
 # first_review / last_review: deixar vazio — 1730 anúncios provavelmente nunca tiveram reviews
 # (vazios nas mesmas linhas, e 0 reviews nos últimos 12 meses em todos)
 
-
+print()
+print('Que percentagem dos anúncios fechados não tem preço?')
+print()
+print(pd.crosstab(df["flag_fechado"], df["price_num"].isna(),
+                   rownames=["fechado"], colnames=["sem preço"]))
+print()
+print("Em percentagem:")
+print((pd.crosstab(df["flag_fechado"], df["price_num"].isna(),
+                   rownames=["fechado"], colnames=["sem preço"], normalize="index") * 100).round(1))
+# price_num: deixar vazio — 97% dos anúncios provavelmente fechados não têm preço na coluna price_num.
+# preencher inventava preços para casas que provavelmente não estão a alugar
 
 
 
