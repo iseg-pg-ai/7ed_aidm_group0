@@ -169,7 +169,7 @@ df["flag_inactivo"] = inactivo
 # Daqui temos que decidir que marcas retiram anúncios que não contam como Alojamento Local
 # Sugestão: flag_hotel e flag_inactivo
 # Motivo 1: um hotel tem licença noutro registo, por isso pareceria incumpridor sem o ser
-# Motivo 2: um anúncio provavelmente parado, parado e sem hóspedes, não está realmente no mercado
+# Motivo 2: um anúncio provavelmente parado, e sem hóspedes, não está realmente no mercado
 # flag_fechado pode acidentalmente incluir anúncios muito activos, cheios o ano todo
 
 titulo("Resumo das marcas")
@@ -178,7 +178,26 @@ marcas = ["flag_hotel", "flag_sem_reviews_12m", "flag_fechado", "flag_inactivo"]
 print(df[marcas].sum())
 
 
+# --- Vazios por coluna ---
 
+titulo("Vazios por coluna")
+
+vazios = df.isna().sum()
+print(vazios[vazios > 0])                    # mostra apenas as colunas com vazios
+print("Em percentagens:")
+print((df.isna().mean() * 100).round(2))     # mostra a percentagem de vazios
+
+titulo("Verificações")
+
+
+comparar_primeira_ultima_reviews = (df["first_review"].isna() == df["last_review"].isna()).all()
+print(f"Os anúncios sem nenhuma primeira review também não têm nenhuma última review?: {comparar_primeira_ultima_reviews} (Total: {df["first_review"].isna().sum()})")
+
+comparar_numeros_reviews = (df[df["first_review"].isna()]["number_of_reviews_ltm"] == 0).all()
+print(f"Os anúncios sem primeira review também têm 0 reviews nos últimos 12 meses?: {comparar_numeros_reviews}")
+
+# first_review / last_review: deixar vazio — 1730 anúncios provavelmente nunca tiveram reviews
+# (vazios nas mesmas linhas, e 0 reviews nos últimos 12 meses em todos)
 
 
 
