@@ -1,8 +1,9 @@
 import pandas as pd
+import numpy as np
 from pathlib import Path
 
-pd.set_option("display.max_columns", None)   # mostrar todas as colunas, sem "..."
-pd.set_option("display.width", 500)          # deixar a linha ir até 250 caracteres
+# pd.set_option("display.max_columns", None)   # mostrar todas as colunas, sem "..."
+# pd.set_option("display.width", 500)          # deixar a linha ir até 250 caracteres
 
 DATA = Path(__file__).parent / "data"
 
@@ -40,16 +41,92 @@ print(rn.shape)
 # Texto sem número             | PENDING, AL                       | não encontrado                 | "sem número"
 # Exempt                       | Exempt                            | isento                         | (nenhum)
 # Vazio                        | NaN                               | vazio                          | (nenhum)
+# Um número com outro texto    | RNET 5901, CML-19513, 95377_AL    | não encontrado                 | "outra forma"
 #
 # 14829 (76 anúncios) = 1 só anfitrião, número que não existe no RNAL.
 # 0/AL (61 anúncios) = 4 anfitriões, número de enchimento.
 
+
+
 titulo("Limpar a coluna das licenças")
 
 df["license_limpa"] = df["license"].fillna("").str.strip().str.upper()
+df["license_limpa"] = df["license_limpa"].str.replace(r"^AL\W*(\d+)\s*/\s*(?:19|20)\d{2}$", r"\1/AL", regex=True)   # AL 1506/2016 → 1506/AL
+df["license_limpa"] = df["license_limpa"].str.replace(r"^(\d+)\s*/\s*(?:19|20)\d{2}\W*AL$", r"\1/AL", regex=True)   # 38303/2016 AL → 38303/AL
+df["license_limpa"] = df["license_limpa"].str.replace(r"(\d)\s*_\s*AL\b", r"\1/AL", regex=True)      # 95377_AL → 95377/AL
+df["license_limpa"] = df["license_limpa"].str.replace(r"(\d)\s*/?\s*A/L\b", r"\1/AL", regex=True)    # 67946 A/L → 67946/AL
+df["license_limpa"] = df["license_limpa"].str.replace(r"(\d)/!L\b", r"\1/AL", regex=True)            # 61825/!L → 61825/AL
+df["license_limpa"] = df["license_limpa"].str.replace(r"(\d{1,3})\.(\d{3})", r"\1\2", regex=True)
 print(f"Nº de valores diferentes na coluna license_limpa: {df["license_limpa"].nunique()}")
 print("Primeiros 6 tipos de valores encontrados na coluna license_limpa:")
 print(df["license_limpa"].value_counts().head(6))
 print(f"Total de valores encontrados na coluna license_limpa: {df["license_limpa"].value_counts().sum()}")
+
+
+# --- Ler o número da licença ---
+# criar uma coluna "numero" com o número da licença limpo
+
+titulo("Ler o número da licença")
+
+lic = df["license_limpa"]
+n_numeros = lic.str.count(r"\d+")                    # quantos números tem a licença
+tem_al    = lic.str.contains(r"\d\W*AL|AL\W*\d")     # tem AL junto do número?
+so_numero = lic.str.fullmatch(r"\d+\W?")             # é só um número, talvez com um sinal no fim?
+num_ano   = lic.str.fullmatch(r"\d+/(?:19|20)\d{2}")                          # é número/ano, sem AL? (19710/2015)
+lista_al  = (n_numeros >= 2) & tem_al & ~lic.str.contains(r"/(?:19|20)\d{2}\b")   # vários números AL, sem nenhum ano?
+df["numero"] = pd.to_numeric(lic.str.extract(r"(\d+)")[0]).astype("Int64")   # o 1.º número
+
+print(n_numeros.value_counts().sort_index())
+print(f"Com AL junto: {tem_al.sum()}, só número: {so_numero.sum()}")
+print(f"Tipo da coluna numero: {df['numero'].dtype}, vazios: {df['numero'].isna().sum()}")
+
+
+# --- Ler o número da licença ---
+# criar uma coluna "forma" com o tipo de classificação que cada licença sofreu
+
+titulo("Forma da licença")
+
+maior = rn["NrRNAL"].max()     # o último número do RNAL: 183220
+condicoes = [
+    lic == "",
+    lic == "EXEMPT",
+    n_numeros == 0,
+    num_ano,
+    lista_al,
+    n_numeros >= 2,
+    ((df["numero"] == 0) | (df["numero"] > maior) | df["numero"].isin([123, 1234, 12345, 123456, 88888, 99999])).fillna(False),
+    tem_al,
+    so_numero,
+]
+formas = ["vazio", "isento", "sem número", "número/ano", "lista AL", "vários números", "enchimento", "com AL", "sem AL"]
+df["forma"] = np.select(condicoes, formas, default="outra forma")
+print(df["forma"].value_counts())
+
+# --- Listas AL: escolher o número certo ---
+# Uma lista AL tem vários números de licença (ex.: "42822/AL;42828/AL").
+# Para o Join só podemos usar um. Ficamos com o 1.º que for de uma casa em Lisboa.
+
+# conjunto com todos os números do RNAL cujo concelho é Lisboa
+lisboa = set(rn.loc[rn["Concelho"] == "Lisboa", "NrRNAL"])
+
+def primeiro_de_lisboa(lista):
+    """Devolve o 1.º número da lista que existe no RNAL de Lisboa, ou None"""
+    for n in lista:                 # percorre os números pela ordem em que aparecem na licença
+        if int(n) in lisboa:        # o findall devolve texto ("42822"): passa a inteiro e vê se é de Lisboa
+            return int(n)           # encontrou: devolve este e pára aqui
+    return None                     # nenhum número é de Lisboa: fica vazio (NaN)
+
+# só nas linhas lista AL: tira todos os números da licença (findall),
+# escolhe o de Lisboa (apply) e põe-no na coluna "numero" (é esta coluna que o Join usa)
+df.loc[lista_al, "numero"] = lic[lista_al].str.findall(r"\d+").apply(primeiro_de_lisboa)
+
+
+titulo("Join com o RNAL")
+
+dj = df.merge(rn, left_on="numero", right_on="NrRNAL", how="left", validate="many_to_one", indicator=True)
+print(dj.shape)
+
+print(pd.crosstab(dj["forma"], dj["_merge"]))
+
 
 
