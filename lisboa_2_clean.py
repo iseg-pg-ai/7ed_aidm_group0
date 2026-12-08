@@ -278,6 +278,8 @@ print(f"Média calculada na coluna price_estat (preço sem os bloqueios): {df["p
 # A mediana pouco é afectada porque ela é um lugar na ordem ascendente de preços. Remover os bloqueios praticamente não altera esse lugar.
 
 
+# --- Análise provisória de resultados  ---
+
 # Análise dos resultados sem o host Easyshare
 # V = casa grande verdadeira; B = bloqueio provável
 # A regra utilizada é: um preço elevado para um AL com poucas pessoas provavelmente trata-se um bloqueio
@@ -308,6 +310,44 @@ print(f"Média calculada na coluna price_estat (preço sem os bloqueios): {df["p
 
 # Preço mais alto por pessoa num V: 1267379499676043273 Pink Palace  (199.44)
 # Preço mais alto por pessoa num B: 1279063956698450213 Sunny T1 In The Heart of Santos  (3200.00)
+
+
+# --- Preço e desvio padrão  ---
+
+titulo("Desvio padrão")
+
+price_num_media = df["price_num"].mean()
+price_num_dp = df["price_num"].std()
+limite_price_num = price_num_media + (3 * price_num_dp)
+
+print(f"Média do price_num: {price_num_media.round(2)}")
+print(f"Desvio Padrão do price_num: {price_num_dp.round(2)}")
+print(f"Limite price_num: {limite_price_num.round(2)}")
+
+df["flag_preco_limite"] = df["price_num"] > limite_price_num
+flag_price = df["flag_preco_limite"]
+print(df[flag_price].sort_values("price_num", ascending=True)[comparar + ["flag_preco_limite"]].head(40))
+
+titulo("Comparar flags de preço e limite: boxplot vs desvio padrão" )
+
+print(pd.crosstab(df["flag_preco"], df["flag_preco_limite"], rownames=["boxplot"], colnames=["desvio padrão"]))
+print()
+print((pd.crosstab(df["flag_preco"], df["flag_preco_limite"],rownames=["boxplot"], colnames=["desvio padrão"],
+                    normalize="index") * 100).round(2))
+
+# o desvio padrão é útil para curvas aproximadamente normais, mas os outliers empurram a média para cima, e o limite também
+# o boxplot é preferível aqui, com um limite de 362,5 euros, enquanto o devio padrão define um limite maior (1292.88)
+
+titulo("Comparar bloqueios e limite desvio padrão")
+
+print(pd.crosstab(df["bloqueio"], df["flag_preco_limite"], rownames=["bloqueio"], colnames=["desvio padrão"]))
+print()
+print((pd.crosstab(df["bloqueio"], df["flag_preco_limite"], rownames=["bloqueio"], colnames=["desvio padrão"],
+                    normalize="index") * 100).round(2))
+
+# A regra do desvio-padrão só olha para o preço, e mistura as casas grandes verdadeiras com os bloqueios.
+# Exemplos: Pink Palace (16 pessoas), 3 191 € → V ou Whole building, 26 quartos → V
+# São casas verdadeiramente grandes, que excedem o limite de 1292,88 euros, mas não são consideradas bloqueios.
 
 
 # --- Gravar nova tabela em ficheiro csv ---
