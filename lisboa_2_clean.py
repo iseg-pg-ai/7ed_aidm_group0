@@ -242,13 +242,35 @@ print(df[df["flag_preco"]].sort_values("price_num", ascending=False)[comparar].h
 # exemplo verificado no site (7 dez): id 7750915, 2396.80 em set. com mínimo de 15 noites e 0 noites ocupadas;
 # em dez. aceita 5 noites por ~100€/noite -> o preço de setembro era provavelmente um bloqueio temporário
 
-# 19 dos 20 anúncios mais caros pertencem ao mesmo host (681544290). Vamos removê-lo do próximo print.
+# 19 dos 20 anúncios mais caros pertencem ao mesmo host, a Easyshare (id: 681544290). Vamos removê-lo do próximo print.
 
 
 remover_host = df["host_id"] != 681544290
 mascara = caro & remover_host
 print()
-print("Resultados sem o host 681544290:")
+print("Resultados sem o host Easyshare (id: 681544290):")
 print(f"Total preços estranhos encontrados acima de 1000: {mascara.sum()}")
 print(df[mascara].sort_values("price_num", ascending=False)[comparar].head(20))
 
+# Análise dos resultados sem o host Easyshare
+# V = casa grande verdadeira; B = bloqueio provável
+
+# 1279063956698450213 Sunny T1 In The Heart of Santos --> B
+# 18621288 Amazing Mezzanine House with Garden - City Centre --> B
+# 1267379499676043273 Pink Palace - 16 bedrooms for large groups --> V
+# 7750915 Beautiful studio in a neighborhood --> B
+# 20168407 Lisbon Soul: Spacious 2Br Flat Baixa Chiado --> B
+# 48219110 Quiet location charming outdoor space 8 people  --> em dúvida: B, mas V também é provável
+# 17444250 Heart Lisbon-Walk to Everything! Baixa Chiado --> B
+# 913020201051565960 local privilegiado --> B
+# 2979011 Lisbon, Champions League Final --> B
+# 13663995 Big unit for groups (21Rooms&21Bathrooms) --> V
+# 19990800 Whole building S.XIX 26rooms&26bathrooms --> V mas é o mesmo host da linha anterior e pode ser um possível duplicado do anúncio anterior
+# 1161415613483800877 Studio Apartment 1.4  --> B
+# 1531046166068142141 Quarto duplo standard no centro de Lisboa --> B
+# 1531046166068142141, 1531050035177948118 e 1531041350292459643 Quarto duplo standard no centro de Lisboa --> B e provavelmente duplicados 
+# 13388392 Mouraria Apartments #3D --> B
+# 4652586 LUXURIOUS ALFAMA RIVERVIEW --> B (verifiquei o anúncio e só tem 2 quartos, mas suporta mesmo 10 pessoas, portanto a casa não deve ser grande)
+# 935295231497993973 Rare Find! 4 Fully-Furnished Units at Altis Prime --> V? (anúncio indisponível)
+# 893341461644153485 Lisbon HOUSE - World Youth Day 2023 (28/7 - 6/8) --> B
+# 13478600 Alfama Sunrise --> B
