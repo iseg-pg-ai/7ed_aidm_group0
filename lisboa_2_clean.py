@@ -273,9 +273,9 @@ print(f"Número de preços com os bloqueios: {df["price_num"].count()}")
 print(f"Número de preços sem os bloqueios: {df["price_estat"].count()}")
 print(f"Média calculada na coluna price_estat (preço sem os bloqueios): {df["price_estat"].mean().round(2)}")
 
+
 # O valor elevado dos bloqueios arrasta a média para ~+17 euros. 
 # A mediana pouco é afectada porque ela é um lugar na ordem ascendente de preços. Remover os bloqueios praticamente não altera esse lugar.
-
 
 
 # Análise dos resultados sem o host Easyshare
@@ -308,3 +308,11 @@ print(f"Média calculada na coluna price_estat (preço sem os bloqueios): {df["p
 
 # Preço mais alto por pessoa num V: 1267379499676043273 Pink Palace  (199.44)
 # Preço mais alto por pessoa num B: 1279063956698450213 Sunny T1 In The Heart of Santos  (3200.00)
+
+
+# --- Gravar nova tabela em ficheiro csv ---
+
+titulo("Gravar nova tabela em ficheiro csv")
+
+print(f"Tabela a gravar: {df.shape}")
+df.to_csv(DATA / "2_clean.csv", index=False)
