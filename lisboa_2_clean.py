@@ -247,17 +247,32 @@ print(df[df["flag_preco"]].sort_values("price_num", ascending=False)[comparar].h
 
 remover_host = df["host_id"] != 681544290
 mascara = caro & remover_host
+df["preco_por_pessoa"] = (df["price_num"] / df["accommodates"]).round(2)
+df["bloqueio"] = caro & (df["preco_por_pessoa"] > 200)
+
 print()
 print("Resultados sem o host Easyshare (id: 681544290):")
 print(f"Total preços estranhos encontrados acima de 1000: {mascara.sum()}")
-print(df[mascara].sort_values("price_num", ascending=False)[comparar].head(20))
+print(df[mascara].sort_values("price_num", ascending=False)[comparar + ["preco_por_pessoa", "bloqueio"]].head(20))
+
+print(f"Bloqueios prováveis da Easyshare: {(df["bloqueio"] & ~remover_host).sum()}")
+print(f"Bloqueios prováveis no total: {df["bloqueio"].sum()}")
+
+
+
 
 # Análise dos resultados sem o host Easyshare
 # V = casa grande verdadeira; B = bloqueio provável
+# A regra utilizada é: um preço elevado para um AL com poucas pessoas provavelmente trata-se um bloqueio
+# B = preço acima de 1000 e preco_por_pessoa > 200 (o V mais alto é 199,44; nas 88 casas não há nenhuma entre 199,44 e 250,31)
+
+# Nota: 
+# A regra só olha para o preço por pessoa, não para as reviews. 
+# Abaixo dos 200 há várias casas para 6 pessoas, com 0 reviews, a cerca de 1 000 € (por exemplo "Lisbon10 D2", 1 004 €), e a regra chama-lhes V
 
 # 1279063956698450213 Sunny T1 In The Heart of Santos --> B
 # 18621288 Amazing Mezzanine House with Garden - City Centre --> B
-# 1267379499676043273 Pink Palace - 16 bedrooms for large groups --> V
+# 1267379499676043273 Pink Palace - 16 bedrooms for large groups --> V 
 # 7750915 Beautiful studio in a neighborhood --> B
 # 20168407 Lisbon Soul: Spacious 2Br Flat Baixa Chiado --> B
 # 48219110 Quiet location charming outdoor space 8 people  --> em dúvida: B, mas V também é provável
@@ -267,10 +282,12 @@ print(df[mascara].sort_values("price_num", ascending=False)[comparar].head(20))
 # 13663995 Big unit for groups (21Rooms&21Bathrooms) --> V
 # 19990800 Whole building S.XIX 26rooms&26bathrooms --> V mas é o mesmo host da linha anterior e pode ser um possível duplicado do anúncio anterior
 # 1161415613483800877 Studio Apartment 1.4  --> B
-# 1531046166068142141 Quarto duplo standard no centro de Lisboa --> B
 # 1531046166068142141, 1531050035177948118 e 1531041350292459643 Quarto duplo standard no centro de Lisboa --> B e provavelmente duplicados 
 # 13388392 Mouraria Apartments #3D --> B
-# 4652586 LUXURIOUS ALFAMA RIVERVIEW --> B (verifiquei o anúncio e só tem 2 quartos, mas suporta mesmo 10 pessoas, portanto a casa não deve ser grande)
+# 4652586 LUXURIOUS ALFAMA RIVERVIEW --> em dúvida: a regra diz V
 # 935295231497993973 Rare Find! 4 Fully-Furnished Units at Altis Prime --> V? (anúncio indisponível)
 # 893341461644153485 Lisbon HOUSE - World Youth Day 2023 (28/7 - 6/8) --> B
 # 13478600 Alfama Sunrise --> B
+
+# Preço mais alto por pessoa num V: 1267379499676043273 Pink Palace  (199.44)
+# Preço mais alto por pessoa num B: 1279063956698450213 Sunny T1 In The Heart of Santos  (3200.00)
