@@ -249,6 +249,7 @@ remover_host = df["host_id"] != 681544290
 mascara = caro & remover_host
 df["preco_por_pessoa"] = (df["price_num"] / df["accommodates"]).round(2)
 df["bloqueio"] = caro & (df["preco_por_pessoa"] > 200)
+sem_bloqueio = ~df["bloqueio"]
 
 print()
 print("Resultados sem o host Easyshare (id: 681544290):")
@@ -258,6 +259,15 @@ print(df[mascara].sort_values("price_num", ascending=False)[comparar + ["preco_p
 print(f"Bloqueios prováveis da Easyshare: {(df["bloqueio"] & ~remover_host).sum()}")
 print(f"Bloqueios prováveis no total: {df["bloqueio"].sum()}")
 
+titulo("Média, Mediana com e sem bloqueios")
+
+print(f"Média com todas as linhas do dataset: {df["price_num"].mean().round(2)}")
+print(f"Mediana com todas as linhas do dataset: {df["price_num"].median().round(2)}")
+print(f"Média sem bloqueios: {df["price_num"][sem_bloqueio].mean().round(2)}")
+print(f"Mediana sem bloqueios: {df["price_num"][sem_bloqueio].median().round(2)}")
+
+# O valor elevado dos bloqueios arrasta a média para ~+17 euros. 
+# A mediana pouco é afectada porque ela é um lugar na ordem ascendente de preços. Remover os bloqueios praticamente não altera esse lugar.
 
 
 
