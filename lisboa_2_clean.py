@@ -266,6 +266,13 @@ print(f"Mediana com todas as linhas do dataset: {df["price_num"].median().round(
 print(f"Média sem bloqueios: {df["price_num"][sem_bloqueio].mean().round(2)}")
 print(f"Mediana sem bloqueios: {df["price_num"][sem_bloqueio].median().round(2)}")
 
+# criar uma nova coluna price_estat para conter apenas os preços sem contar com os bloqueios
+df["price_estat"] = df["price_num"].mask(df["bloqueio"])
+
+print(f"Número de preços com os bloqueios: {df["price_num"].count()}")
+print(f"Número de preços sem os bloqueios: {df["price_estat"].count()}")
+print(f"Média calculada na coluna price_estat (preço sem os bloqueios): {df["price_estat"].mean().round(2)}")
+
 # O valor elevado dos bloqueios arrasta a média para ~+17 euros. 
 # A mediana pouco é afectada porque ela é um lugar na ordem ascendente de preços. Remover os bloqueios praticamente não altera esse lugar.
 
