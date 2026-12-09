@@ -28,21 +28,20 @@ print(rn.shape)
 
 # --- Formas da licença aceites ---
 
-# Forma                        | Exemplos                          | Estado                         | status_detail
-# Número com AL, forma oficial | 82149/AL                          | procura-se no RNAL: no registo | (nenhum)
-#                              |                                   |   ou não encontrado            |
-# Número com AL, outra escrita | 26117AL, AL74436, 1098 / AL       | igual: conta como forma clara  | (nenhum)
-# Só o número, sem AL          | 9805, 11036, 14829                | procura-se no RNAL: no registo | "sem AL"
-#                              |                                   |   ou não encontrado            |
-# Vários números               | 42822/AL;42828/AL, 29826/2018,    | não encontrado                 | "vários números"
-#                              |   215/UT/2010, RNET 5901          |                                |
-# Número impossível            | 0/AL, 910808247 (telefone),       | não encontrado                 | "enchimento"
-#                              |   maior que 183 220 (último RNAL) |                                |
-# Texto sem número             | PENDING, AL                       | não encontrado                 | "sem número"
-# Exempt                       | Exempt                            | isento                         | (nenhum)
-# Vazio                        | NaN                               | vazio                          | (nenhum)
-# Um número com outro texto    | RNET 5901, CML-19513, 95377_AL    | não encontrado                 | "outra forma"
-#
+# Forma          | Exemplos                              | Estado                        | Motivo
+# com AL         | 82149/AL, 26117AL, AL74436, 1098 / AL | no registo ou não encontrado  | "o número não existe" se não encontrado
+# sem AL         | 9805, 11036, 14829                    | no registo ou não encontrado  | "sem AL"
+# lista AL       | 42822/AL;42828/AL                     | no registo (1.º nº de Lisboa) | "vários números"
+#                |                                       |   ou não encontrado           |
+# vários números | 215/UT/2010                           | não encontrado                | "vários números"
+# número/ano     | 29826/2018, 19710/2015                | não encontrado                | "número/ano"
+# enchimento     | 0/AL, 910808247 (telefone),           | não encontrado                | "enchimento"
+#                |   maior que 183 220 (último RNAL)     |                               |
+# sem número     | PENDING, AL                           | não encontrado                | "sem número"
+# isento         | Exempt                                | isento                        | "nenhum"
+# vazio          | NaN                                   | vazio                         | "nenhum"
+# outra forma    | RNET 5901, CML-19513                  | não encontrado                | "outra forma"
+
 # 14829 (76 anúncios) = 1 só anfitrião, número que não existe no RNAL.
 # 0/AL (61 anúncios) = 4 anfitriões, número de enchimento.
 
@@ -70,7 +69,7 @@ titulo("Ler o número da licença")
 
 lic = df["license_limpa"]
 n_numeros = lic.str.count(r"\d+")                    # quantos números tem a licença
-tem_al    = lic.str.contains(r"\d\W*AL|AL\W*\d")     # tem AL junto do número?
+tem_al    = lic.str.contains(r"\d\W*AL|AL\W*\d")     # há "AL" junto de algum número?
 so_numero = lic.str.fullmatch(r"\d+\W?")             # é só um número, talvez com um sinal no fim?
 num_ano   = lic.str.fullmatch(r"\d+/(?:19|20)\d{2}")                          # é número/ano, sem AL? (19710/2015)
 lista_al  = (n_numeros >= 2) & tem_al & ~lic.str.contains(r"/(?:19|20)\d{2}\b")   # vários números AL, sem nenhum ano?
@@ -81,7 +80,7 @@ print(f"Com AL junto: {tem_al.sum()}, só número: {so_numero.sum()}")
 print(f"Tipo da coluna numero: {df['numero'].dtype}, vazios: {df['numero'].isna().sum()}")
 
 
-# --- Ler o número da licença ---
+# --- Forma da licença ---
 # criar uma coluna "forma" com o tipo de classificação que cada licença sofreu
 
 titulo("Forma da licença")
@@ -170,5 +169,31 @@ dj["motivo"] = np.select(condicoes_motivo, motivos, default="nenhum")
 print(dj["motivo"].value_counts())
 
 
+# --- Esvaziar os dados do RNAL que são de outra casa ---
+# Nas linhas cujo estado não é "no registo", as 6 colunas que vieram do RNAL (número no RNAL, concelho,
+# freguesia, data do registo, número de hóspedes registado, tipo de alojamento) ficam vazias.
+
+titulo("Esvaziar os dados do RNAL que são de outra casa")
+
+no_registo = dj["estado"] == "no registo"
+print(f"Total linhas que não estão 'no registo': {(dj["estado"] != "no registo").sum()}")
+print(f"Total linhas 'notna' na coluna 'Concelho' do RNAL: {dj["Concelho"].notna().sum()}")
+
+# Esvaziar os dados do RNAL que são de outra casa
+sample = ~no_registo & encontrado
+print(f"Sample antes de esvaziar os dados:")
+print(dj.loc[sample][["license", "host_id", "estado", "Concelho", "Freguesia", "NrRNAL"]].head())
+print()
+
+dj.loc[~no_registo, ["NrRNAL", "Concelho", "Freguesia", "DataRegisto", "NrUtentes", "Modalidade"]] = np.nan
+
+print(f"Total linhas 'notna' na coluna 'Concelho' do RNAL após limpeza: {dj["Concelho"].notna().sum()}")
+print()
+print(f"Sample depois de esvaziar os dados:")
+print(dj.loc[sample][["license", "host_id", "estado", "Concelho", "Freguesia", "NrRNAL"]].head())
+
+
+
+       
 
 
