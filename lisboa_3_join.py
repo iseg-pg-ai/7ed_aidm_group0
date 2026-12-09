@@ -73,7 +73,7 @@ tem_al    = lic.str.contains(r"\d\W*AL|AL\W*\d")     # há "AL" junto de algum n
 so_numero = lic.str.fullmatch(r"\d+\W?")             # é só um número, talvez com um sinal no fim?
 num_ano   = lic.str.fullmatch(r"\d+/(?:19|20)\d{2}")                          # é número/ano, sem AL? (19710/2015)
 lista_al  = (n_numeros >= 2) & tem_al & ~lic.str.contains(r"/(?:19|20)\d{2}\b")   # vários números AL, sem nenhum ano?
-df["numero"] = pd.to_numeric(lic.str.extract(r"(\d+)")[0]).astype("Int64")   # o 1.º número
+df["numero"] = lic.str.extract(r"(\d+)")[0].astype("Int64")   # o 1.º número
 
 print(n_numeros.value_counts().sort_index())
 print(f"Com AL junto: {tem_al.sum()}, só número: {so_numero.sum()}")
