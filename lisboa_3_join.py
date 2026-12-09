@@ -129,4 +129,46 @@ print(dj.shape)
 print(pd.crosstab(dj["forma"], dj["_merge"]))
 
 
+# --- Estado das licenças ---
+# Criar uma coluna nova com a classificação do estado das licenças
+
+titulo("Estado das licenças")
+
+encontrado = dj["_merge"] == "both"     # licenças do BnB encontradas no RNAL
+
+condicoes_estado = [
+                    dj["forma"] == "isento",
+                    dj["forma"] == "vazio",
+                    dj["forma"].isin(["com AL", "sem AL", "lista AL"]) & encontrado,
+                    ]
+
+estados = ["isento", "vazio", "no registo"]
+
+dj["estado"] = np.select(condicoes_estado, estados, default="não encontrado")
+
+print(dj["estado"].value_counts())
+
+
+# --- Motivo do estado das licenças---
+
+titulo("Motivo do estado das licenças")
+
+condicoes_motivo = [(dj["forma"] == "com AL") & ~encontrado,
+                    dj["forma"] == "sem AL",
+                    dj["forma"].isin(["lista AL","vários números"]),
+                    dj["forma"] == "número/ano",
+                    dj["forma"] == "enchimento",
+                    dj["forma"] == "outra forma",
+                    dj["forma"] == "sem número",
+                    ]
+
+motivos = ["o número não existe", "sem AL", "vários números", "número/ano", "enchimento",
+           "outra forma", "sem número"]
+
+dj["motivo"] = np.select(condicoes_motivo, motivos, default="nenhum")
+
+print(dj["motivo"].value_counts())
+
+
+
 
