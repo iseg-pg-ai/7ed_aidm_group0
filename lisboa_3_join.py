@@ -208,7 +208,7 @@ print(pd.crosstab(dj["estado"], dj["em_lisboa"]))
 
 print()
 print("Um sample de licenças que estão no RNAL, mas registadas noutro concelho:")
-print(dj.loc[mask, colunas].sample(10))
+print(dj.loc[mask, colunas].sample(min(10, len(dj[mask])), random_state=42))
 
 # --- Gravar nova tabela em ficheiro csv ---
 
