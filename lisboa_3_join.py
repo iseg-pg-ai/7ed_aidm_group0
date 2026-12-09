@@ -193,7 +193,28 @@ print(f"Sample depois de esvaziar os dados:")
 print(dj.loc[sample][["license", "host_id", "estado", "Concelho", "Freguesia", "NrRNAL"]].head())
 
 
-
+# --- A coluna "a casa está registada em Lisboa?" ---
+# Cria uma coluna nova, em_lisboa, que diz Verdadeiro quando o concelho que vem do RNAL é Lisboa,
+# e Falso em todos os outros casos
        
+titulo("A coluna 'a casa está registada em Lisboa?'")
 
+dj["em_lisboa"] = dj["Concelho"] == "Lisboa"
+mask = no_registo & (dj["Concelho"] != "Lisboa")
+colunas = ["license", "host_id", "estado", "neighbourhood_group_cleansed", "Concelho", "NrRNAL", "em_lisboa"]
 
+print()
+print(pd.crosstab(dj["estado"], dj["em_lisboa"]))
+
+print()
+print("Um sample de licenças que estão no RNAL, mas registadas noutro concelho:")
+print(dj.loc[mask, colunas].sample(10))
+
+# --- Gravar nova tabela em ficheiro csv ---
+
+titulo("Gravar nova tabela em ficheiro csv")
+
+print(f"Tabela a gravar: {dj.shape}")
+dj.to_csv(DATA / "3_joined.csv", index=False)
+
+print(dj.shape)
