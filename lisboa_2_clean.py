@@ -13,6 +13,7 @@ def titulo(texto):
     print()
 
 df = pd.read_csv(DATA / "1_loaded.csv", parse_dates=["first_review", "last_review"])
+print(df.shape)
 
 # df.info()
 # --- Marcar hotéis ---
@@ -356,3 +357,4 @@ titulo("Gravar nova tabela em ficheiro csv")
 
 print(f"Tabela a gravar: {df.shape}")
 df.to_csv(DATA / "2_clean.csv", index=False)
+
