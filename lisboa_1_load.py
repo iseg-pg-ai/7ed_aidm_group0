@@ -115,7 +115,10 @@ cols_to_keep = ["id",
                 "property_type",
                 "name",
                 "latitude",
-                "longitude"]
+                "longitude",
+                "host_is_superhost",
+                "review_scores_rating",
+                ]
 
 print(f"Primeiras 10 linhas das colunas selecionadas:")
 print(listings[cols_to_keep].head(10))
@@ -139,7 +142,10 @@ tipos = {"id": "identificador",
         "property_type": "categoria",
         "name": "texto livre",
         "latitude": "medida",
-        "longitude": "medida"}
+        "longitude": "medida",
+        "host_is_superhost": "categoria",
+        "review_scores_rating": "medida",
+        }
 
 for coluna, tipo in tipos.items():
     print(f"{coluna} | {tipo} | {listings[coluna].dtype}")
