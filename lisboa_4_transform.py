@@ -35,7 +35,7 @@ titulo("Comparar a nossa contagem com a do AirBnB")
 comparar_colunas = dj["host_n"] == dj["calculated_host_listings_count"]
 print(comparar_colunas.value_counts())
 print(f"Linhas em que a nossa contagem é maior: {(dj["host_n"] > dj['calculated_host_listings_count']).sum()}")
-
+print("Sample:")
 print(dj[~comparar_colunas][["host_id", "host_n", "calculated_host_listings_count"]].sample(10, random_state=42))
 
 
@@ -43,7 +43,7 @@ print(dj[~comparar_colunas][["host_id", "host_n", "calculated_host_listings_coun
 
 titulo("Como os anfitriões se distribuem?")
 
-print("Distribuição de anfitriões por quantidade de anúncios por anfitrião:")
+print("Distribuição de anfitriões por quantidade de anúncios por anfitrião (Top 3):")
 anfitrioes = dj.drop_duplicates("host_id")
 print(anfitrioes.value_counts("host_n").sort_index().head(3))
 
@@ -51,6 +51,25 @@ print(anfitrioes.value_counts("host_n").sort_index().head(3))
 print()
 print(f"Estatísticas:")
 print(anfitrioes["host_n"].describe().round(2))
+
+# --- Dividir os anúncios e  hosts por bandas ---
+
+titulo(" Nº anúncios por faixa")
+
+corte = pd.cut(dj["host_n"],
+                         bins = [1, 2, 6, 21, np.inf],
+                         labels = ["1", "2 a 5", "6 a 20", "mais de 20"],
+                         right=False)
+
+dj["host_band"] = corte
+
+print(dj["host_band"].value_counts(sort=False))
+
+titulo("Nº anfitriões por faixa ")
+
+anfitrioes["host_band"] = corte
+
+print(anfitrioes["host_band"].value_counts(sort=False))
 
 
 
