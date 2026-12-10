@@ -2,8 +2,8 @@ import pandas as pd
 import numpy as np
 from pathlib import Path
 
-pd.set_option("display.max_columns", None)   # mostrar todas as colunas, sem "..."
-pd.set_option("display.width", 500)          # deixar a linha ir até 250 caracteres
+# pd.set_option("display.max_columns", None)   # mostrar todas as colunas, sem "..."
+# pd.set_option("display.width", 500)          # deixar a linha ir até 250 caracteres
 
 DATA = Path(__file__).parent / "data"
 
@@ -37,6 +37,22 @@ print(comparar_colunas.value_counts())
 print(f"Linhas em que a nossa contagem é maior: {(dj["host_n"] > dj['calculated_host_listings_count']).sum()}")
 
 print(dj[~comparar_colunas][["host_id", "host_n", "calculated_host_listings_count"]].sample(10, random_state=42))
+
+
+# --- Como os anfitriões se distribuem? ---
+
+titulo("Como os anfitriões se distribuem?")
+
+print("Distribuição de anfitriões por quantidade de anúncios por anfitrião:")
+anfitrioes = dj.drop_duplicates("host_id")
+print(anfitrioes.value_counts("host_n").sort_index().head(3))
+
+
+print()
+print(f"Estatísticas:")
+print(anfitrioes["host_n"].describe().round(2))
+
+
 
 
 
