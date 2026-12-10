@@ -107,6 +107,37 @@ print()
 minimo = dj["dif_capacidade"] == dj["dif_capacidade"].min()
 print(dj[minimo][comparar])
 
+titulo("A capacidade por registo")
+
+tabela_apenas_lisboa = dj[em_lisboa]
+# print(len(tabela_apenas_lisboa))
+
+registos_lisboa = tabela_apenas_lisboa.groupby("NrRNAL").agg(
+    soma = ("accommodates", "sum"),
+    utentes = ("NrUtentes", "first"),
+    n_anuncios = ("id", "count"),
+    n_hosts = ("host_id", "nunique")
+)
+
+# print(len(registos_lisboa))
+print(f"Nº anúncios que aceitam mais do que o registo: {((dj['dif_capacidade'] > 0).mean() * 100).round(2)}%")
+registos_lisboa["dif_capacidade"] = registos_lisboa["soma"] - registos_lisboa["utentes"]
+print(f"Percentagem casas que aceitam mais do que o registo: {(((registos_lisboa['dif_capacidade'] > 0).mean()) * 100).round(2)}%")
+
+
+multi_host = registos_lisboa["n_hosts"] > 1
+print(f"Número de registos com mais de um anfitrião: {len(registos_lisboa[multi_host])}")
+
+
+# --- Quem é superhost? ---
+
+# titulo("Quem é superhost?")
+
+# dj["superhost_sim"] = dj["host_is_superhost"].map({"t":1, "f":0})
+# print(dj["superhost_sim"].value_counts())
+# print(f"Percentagem de superhosts: {dj["superhost_sim"].mean().round(3) * 100}%")
+# print(dj.shape)
+
 
 
 
