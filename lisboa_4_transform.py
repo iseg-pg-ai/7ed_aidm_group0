@@ -81,9 +81,32 @@ print(dj["dif_capacidade"].sample(10, random_state=42))
 print(f"Nº anúncios que aceitam mais do que o registo: {(dj['dif_capacidade'] > 0).sum()}")
 print(f"Nº anúncios que aceitam igual ao registo: {(dj['dif_capacidade'] == 0).sum()}")
 print(f"Nº anúncios que aceitam menos do que o registo: {(dj['dif_capacidade'] < 0).sum()}")
+print()
 print(f"min: {dj["dif_capacidade"].min()}")
 print(f"max: {dj["dif_capacidade"].max()}")
 print(f"não vazios: {dj["dif_capacidade"].notna().sum()}")
+
+titulo("Calcular os quartis")
+
+q1 = dj["dif_capacidade"].quantile(0.25)
+q3 = dj["dif_capacidade"].quantile(0.75)
+
+iqr = q3 - q1
+baixo = q1 - 1.5 * iqr
+alto = q3 + 1.5 * iqr
+
+comparar = ["room_type", "property_type", "accommodates", "NrUtentes", "Modalidade"]
+
+print(f"Abaixo do limite de baixo: {(dj["dif_capacidade"] < baixo).sum()}")
+print(f"Acima do limite de cima: {(dj["dif_capacidade"] > alto).sum()}")
+
+print("Calcular quartis:")
+print(f"q1: {q1}, q3: {q3}, iqr: {iqr}, baixo: {baixo}, alto: {alto}")
+print()
+
+minimo = dj["dif_capacidade"] == dj["dif_capacidade"].min()
+print(dj[minimo][comparar])
+
 
 
 
