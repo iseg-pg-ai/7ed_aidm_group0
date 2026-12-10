@@ -26,3 +26,18 @@ titulo("Quantos anúncios tem cada host?")
 dj["host_n"] = dj.groupby("host_id")["id"].transform("count")
 print(dj.shape)
 print(f"Nº anúncios: Mínimo ({dj["host_n"].min()}); Máximo ({dj["host_n"].max()})")
+
+
+# --- Comparar a nossa contagem com a do AirBnB ---
+
+titulo("Comparar a nossa contagem com a do AirBnB")
+
+comparar_colunas = dj["host_n"] == dj["calculated_host_listings_count"]
+print(comparar_colunas.value_counts())
+print(f"Linhas em que a nossa contagem é maior: {(dj["host_n"] > dj['calculated_host_listings_count']).sum()}")
+
+print(dj[~comparar_colunas][["host_id", "host_n", "calculated_host_listings_count"]].sample(10, random_state=42))
+
+
+
+
