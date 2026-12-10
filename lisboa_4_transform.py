@@ -72,6 +72,22 @@ anfitrioes["host_band"] = corte
 print(anfitrioes["host_band"].value_counts(sort=False))
 
 
+# --- A diferença de capacidade ---
+
+titulo("A diferença de capacidade")
+em_lisboa = dj["em_lisboa"]
+dj["dif_capacidade"] = (dj["accommodates"] - dj["NrUtentes"]).where(em_lisboa)
+print(dj["dif_capacidade"].sample(10, random_state=42))
+print(f"Nº anúncios que aceitam mais do que o registo: {(dj['dif_capacidade'] > 0).sum()}")
+print(f"Nº anúncios que aceitam igual ao registo: {(dj['dif_capacidade'] == 0).sum()}")
+print(f"Nº anúncios que aceitam menos do que o registo: {(dj['dif_capacidade'] < 0).sum()}")
+print(f"min: {dj["dif_capacidade"].min()}")
+print(f"max: {dj["dif_capacidade"].max()}")
+print(f"não vazios: {dj["dif_capacidade"].notna().sum()}")
+
+
+
+
 
 
 
