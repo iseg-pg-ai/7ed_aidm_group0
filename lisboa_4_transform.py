@@ -191,25 +191,32 @@ excede_e_multi_tipo = excede & multi_tipos
 
 # print(registos_lisboa[excede_e_multi_tipo])
 print(f"Total registos que excedem capacidade e tem vários 'room_type': {len(registos_lisboa[excede_e_multi_tipo])}")
-
 print(f"Percentagem de registos que excedem e são multi-tipo: {(excede_e_multi_tipo.mean() * 100).round(2)}%")
 
 um_tipo = registos_lisboa["n_tipos"] == 1
 excede_e_um_tipo = excede & um_tipo
 
-print(f"Percentagem de registos que excedem e são multi-tipo: {((excede.mean()) * 100).round(2)}% - {(excede_e_multi_tipo.mean() * 100).round(2)}% = {(excede_e_um_tipo.mean() * 100).round(2)}%")
-
-
+print(f"Percentagem de registos que excedem e só têm um tipo: {((excede.mean()) * 100).round(2)}% - {(excede_e_multi_tipo.mean() * 100).round(2)}% = {(excede_e_um_tipo.mean() * 100).round(2)}%")
 
 
 # --- Quem é superhost? ---
 
-# titulo("Quem é superhost?")
+titulo("Quem é superhost?")
 
-# dj["superhost_sim"] = dj["host_is_superhost"].map({"t":1, "f":0})
-# print(dj["superhost_sim"].value_counts())
-# print(f"Percentagem de superhosts: {dj["superhost_sim"].mean().round(3) * 100}%")
-# print(dj.shape)
+dj["superhost_sim"] = dj["host_is_superhost"].map({"t":1, "f":0})
+print(dj["superhost_sim"].value_counts())
+print(f"Percentagem de superhosts: {dj["superhost_sim"].mean().round(3) * 100:.2f}%")
+print(dj.shape)
+
+
+# --- Gravar nova tabela em ficheiro csv ---
+
+titulo("Gravar nova tabela em ficheiro csv")
+
+print(f"Tabela a gravar: {dj.shape}")
+dj.to_csv(DATA / "4_ready.csv", index=False)
+
+
 
 
 
