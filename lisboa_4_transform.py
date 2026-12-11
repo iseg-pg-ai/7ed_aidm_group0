@@ -171,7 +171,8 @@ print(f"Nº anúncios que aceitam mais do que o registo: {((dj['dif_capacidade']
 registos_lisboa["dif_capacidade"] = registos_lisboa["soma"] - registos_lisboa["utentes"]
 
 # % de registos (casas) em que a soma dos anúncios passa a capacidade registada
-print(f"Percentagem casas que aceitam mais do que o registo: {(((registos_lisboa['dif_capacidade'] > 0).mean()) * 100).round(2)}%")
+excede = registos_lisboa['dif_capacidade'] > 0
+print(f"Percentagem casas que aceitam mais do que o registo: {((excede.mean()) * 100).round(2)}%")
 
 # Registos usados por mais de um anfitrião
 multi_host = registos_lisboa["n_hosts"] > 1
@@ -186,10 +187,19 @@ titulo("Registos que excedem capacidade e têm vários 'room_type'")
 # por isso somar os anúncios conta as mesmas camas duas vezes. Com os nossos dados: 97 dos 1276.
 
 multi_tipos = registos_lisboa["n_tipos"] > 1
-excede_e_multi_tipo = (registos_lisboa["dif_capacidade"] > 0) & multi_tipos
+excede_e_multi_tipo = excede & multi_tipos
 
-print(registos_lisboa[excede_e_multi_tipo])
+# print(registos_lisboa[excede_e_multi_tipo])
 print(f"Total registos que excedem capacidade e tem vários 'room_type': {len(registos_lisboa[excede_e_multi_tipo])}")
+
+print(f"Percentagem de registos que excedem e são multi-tipo: {(excede_e_multi_tipo.mean() * 100).round(2)}%")
+
+um_tipo = registos_lisboa["n_tipos"] == 1
+excede_e_um_tipo = excede & um_tipo
+
+print(f"Percentagem de registos que excedem e são multi-tipo: {((excede.mean()) * 100).round(2)}% - {(excede_e_multi_tipo.mean() * 100).round(2)}% = {(excede_e_um_tipo.mean() * 100).round(2)}%")
+
+
 
 
 # --- Quem é superhost? ---
