@@ -193,6 +193,10 @@ excede_e_multi_tipo = excede & multi_tipos
 print(f"Total registos que excedem capacidade e tem vários 'room_type': {len(registos_lisboa[excede_e_multi_tipo])}")
 print(f"Percentagem de registos que excedem e são multi-tipo: {(excede_e_multi_tipo.mean() * 100).round(2)}%")
 
+# Os registos que excedem com um só tipo de anúncio: aqui não há camas contadas duas vezes,
+# por isso são os casos mais fortes. Conta: 17,68% (todos os que excedem) − 1,34% (os que misturam tipos)
+# = 16,34% (com os nossos dados). Para o slide: entre 8,8% (por anúncio) e 16,3% (por casa)
+
 um_tipo = registos_lisboa["n_tipos"] == 1
 excede_e_um_tipo = excede & um_tipo
 
@@ -203,6 +207,11 @@ print(f"Percentagem de registos que excedem e só têm um tipo: {((excede.mean()
 
 titulo("Quem é superhost?")
 
+# O superhost passa de texto a número: "t" (sim) fica 1, "f" (não) fica 0.
+# A coluna original (host_is_superhost) fica igual; esta é uma coluna nova.
+# Com 1/0, a média da coluna é logo a parte dos anúncios com superhost
+# (com os nossos dados: 5405 com 1, 11748 com 0, média 0,315 = 31,5%)
+
 dj["superhost_sim"] = dj["host_is_superhost"].map({"t":1, "f":0})
 print(dj["superhost_sim"].value_counts())
 print(f"Percentagem de superhosts: {dj["superhost_sim"].mean().round(3) * 100:.2f}%")
@@ -212,6 +221,11 @@ print(dj.shape)
 # --- Gravar nova tabela em ficheiro csv ---
 
 titulo("Gravar nova tabela em ficheiro csv")
+
+# Gravar a tabela dos anúncios (dj), não a dos registos: é esta que o Describe e o Compare leem.
+# index=False: não grava o índice (0, 1, 2...); sem isto, ao ler o ficheiro aparecia uma coluna a mais, "Unnamed: 0".
+# Deve dar 17153 linhas (no Transform nenhuma linha sai) e 47 colunas: as 43 do Join e 4 novas
+# (host_n, host_band, dif_capacidade, superhost_sim).
 
 print(f"Tabela a gravar: {dj.shape}")
 dj.to_csv(DATA / "4_ready.csv", index=False)
