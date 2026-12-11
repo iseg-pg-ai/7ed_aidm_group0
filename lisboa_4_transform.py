@@ -152,11 +152,14 @@ tabela_apenas_lisboa = dj[em_lisboa]
 # Uma linha por registo (NrRNAL), juntando todos os anúncios da mesma casa:
 # soma = hóspedes anunciados, somados | utentes = capacidade do registo (igual em todas as linhas, basta a primeira)
 # n_anuncios = quantos anúncios usam o registo | n_hosts = quantos anfitriões diferentes o usam
+# n_tipos = quantos tipos de anúncio diferentes (room_type) usam o registo
+
 registos_lisboa = tabela_apenas_lisboa.groupby("NrRNAL").agg(
     soma = ("accommodates", "sum"),
     utentes = ("NrUtentes", "first"),
     n_anuncios = ("id", "count"),
-    n_hosts = ("host_id", "nunique")
+    n_hosts = ("host_id", "nunique"),
+    n_tipos = ("room_type", "nunique")
 )
 
 # print(len(registos_lisboa))
@@ -175,6 +178,18 @@ multi_host = registos_lisboa["n_hosts"] > 1
 
 
 print(f"Número de registos com mais de um anfitrião: {len(registos_lisboa[multi_host])}")
+
+titulo("Registos que excedem capacidade e têm vários 'room_type'")
+
+# Registos que excedem E misturam tipos (ex.: a casa inteira mais um quarto da mesma casa).
+# Estes talvez não excedam: a casa inteira e os quartos dela não estão ocupados ao mesmo tempo,
+# por isso somar os anúncios conta as mesmas camas duas vezes. Com os nossos dados: 97 dos 1276.
+
+multi_tipos = registos_lisboa["n_tipos"] > 1
+excede_e_multi_tipo = (registos_lisboa["dif_capacidade"] > 0) & multi_tipos
+
+print(registos_lisboa[excede_e_multi_tipo])
+print(f"Total registos que excedem capacidade e tem vários 'room_type': {len(registos_lisboa[excede_e_multi_tipo])}")
 
 
 # --- Quem é superhost? ---
