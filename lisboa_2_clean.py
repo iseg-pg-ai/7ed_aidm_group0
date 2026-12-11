@@ -190,15 +190,23 @@ print((df.isna().mean() * 100).round(2))     # mostra a percentagem de vazios
 
 titulo("Verificações")
 
-
-comparar_primeira_ultima_reviews = (df["first_review"].isna() == df["last_review"].isna()).all()
+sem_primeira_review = df["first_review"].isna()
+comparar_primeira_ultima_reviews = (sem_primeira_review == df["last_review"].isna()).all()
 print(f"Os anúncios sem nenhuma primeira review também não têm nenhuma última review?: {comparar_primeira_ultima_reviews} (Total: {df["first_review"].isna().sum()})")
 
-comparar_numeros_reviews = (df[df["first_review"].isna()]["number_of_reviews_ltm"] == 0).all()
+comparar_numeros_reviews = (df[sem_primeira_review]["number_of_reviews_ltm"] == 0).all()
 print(f"Os anúncios sem primeira review também têm 0 reviews nos últimos 12 meses?: {comparar_numeros_reviews}")
 
-# first_review / last_review: deixar vazio — 1730 anúncios provavelmente nunca tiveram reviews
-# (vazios nas mesmas linhas, e 0 reviews nos últimos 12 meses em todos)
+sem_rating_reviews = df["review_scores_rating"].isna()
+print(f"Vazios na coluna 'review_scores_rating': {sem_rating_reviews.sum()} ou {(sem_rating_reviews.mean()) * 100:.2f}%")
+
+vazios_coincidem = sem_primeira_review == sem_rating_reviews
+print(f"Os vazios do review_scores_rating estão exatamente nas mesmas linhas que os vazios do first_review?: {vazios_coincidem.all()}")
+
+
+# first_review / last_review / review_scores_rating: deixar vazio — 1730 anúncios (10.09%) provavelmente nunca tiveram reviews
+# (vazios nas mesmas linhas nas três colunas, e 0 reviews nos últimos 12 meses em todos)
+# review_scores_rating: preencher com a média inventava notas para casas que ninguém avaliou
 
 print()
 print('Que percentagem dos anúncios fechados não tem preço?')
