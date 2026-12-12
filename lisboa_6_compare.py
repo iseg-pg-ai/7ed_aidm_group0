@@ -53,14 +53,17 @@ print(percentagens)
 encontrados = percentagens[True]
 n_faixa = contagens.sum(axis=1)
 
-fig_faixas, ax = plt.subplots(figsize=(8, 5))
+# Uma só janela para os gráficos todos, dividida em painéis com nome (como no lisboa_5).
+# Cada nome repetido ocupa mais espaço: "faixas" fica com 2 partes da largura e "zonas" com 4
+fig, eixos = plt.subplot_mosaic([["faixas"] * 2 + ["zonas"] * 4], figsize=(16, 6))
+
+ax = eixos["faixas"]
 barras = ax.bar(encontrados.index, encontrados.values)
 ax.bar_label(barras, labels=[f"{p:.1f} %\nn = {n}" for p, n in zip(encontrados.values, n_faixa.values)])
 ax.set_title("Anúncios com licença encontrada no registo de Lisboa,\npor nº de anúncios do anfitrião")
 ax.set_xlabel("Nº de anúncios do anfitrião")
 ax.set_ylabel("% de anúncios encontrados")
 ax.set_ylim(0, 100)     # o eixo vai de 0 a 100, para as diferenças não parecerem maiores do que são
-fig_faixas.tight_layout()
 
 # --- A força da ligação (V de Cramér) ---
 
@@ -113,6 +116,51 @@ print("Contagem do nº anúncios pelas 6 maiores freguesias e 'outras':")
 dj["zona"] = dj["neighbourhood_cleansed_ok"].where(dj["neighbourhood_cleansed_ok"].isin(maiores), "outras")
 print(dj["zona"].value_counts())
 
+# --- Quantos anúncios há em cada grupo? ---
+
+titulo("Quantos anúncios no registo há em cada grupo?")
+
+zona_por_faixa = pd.crosstab(dj["zona"], dj["host_band"])
+print(zona_por_faixa)
+print()
+print(f"Zona com menos anúncios: {zona_por_faixa.values.min()} ({zona_por_faixa.min(axis=1).idxmin()})")
+print()
+print("Em percentagens:")
+pct_zona = (pd.crosstab(dj["zona"], dj["host_band"], values=dj["em_lisboa"], aggfunc="mean")) * 100
+print(pct_zona.round(2))
+
+
+# --- Gráfico: % de encontrados por faixa, dentro de cada zona ---
+
+# As zonas pela ordem do nº de anúncios (a maior primeiro), com "outras" no fim
+ordem_zonas = list(maiores) + ["outras"]
+
+ax = eixos["zonas"]      # o painel da direita, na mesma janela do gráfico principal
+pct_zona.loc[ordem_zonas].plot.bar(ax=ax, width=0.8)     # um grupo de 4 barras por zona
+ax.set_title("Anúncios com licença encontrada no registo de Lisboa,\npor zona e por nº de anúncios do anfitrião")
+ax.set_xlabel("")
+ax.set_ylabel("% de anúncios encontrados")
+ax.set_ylim(0, 100)
+ax.tick_params(axis="x", rotation=0)                     # os nomes das zonas na horizontal
+ax.legend(title="Nº de anúncios do anfitrião", ncols=4, loc="upper center")
+
+# Arrumar os painéis para os títulos e os nomes não ficarem uns em cima dos outros
+fig.tight_layout()
+
+# --- Um voto por anftitrião ---
+
+titulo("Um voto por anfitrião")
+
+
+tabela_por_anfitriao = dj.groupby("host_id").agg(
+    faixa = ("host_band", "first"),
+    parte_encontrada = ("em_lisboa", "mean"))
+
+print(tabela_por_anfitriao)
+print(f"Total anfitriões encontrados: {len(tabela_por_anfitriao)}")
+
+media_por_faixa = tabela_por_anfitriao.groupby("faixa")["parte_encontrada"].agg(["count", "mean"])
+print(media_por_faixa * 100)
 
 # plt.show()
 
