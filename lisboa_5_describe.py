@@ -2,7 +2,7 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 from pathlib import Path
-from scipy.stats import trim_mean 
+from scipy.stats import trim_mean, skew 
 
 pd.set_option("display.max_columns", None)   # mostrar todas as colunas, sem "..."
 pd.set_option("display.width", 500)          # deixar a linha ir até 250 caracteres
@@ -50,7 +50,7 @@ print(f"Contagem: {precos_nao_vazios.sum()} preços não vazios - {bloqueios.sum
 # O preço típico, de três maneiras. A média (171,90) fica 30 € acima da mediana (141,50):
 # os anúncios mais caros puxam-na para cima. A média aparada tira os 10 % mais baratos
 # e os 10 % mais caros antes de fazer a média, por isso fica no meio (151,71)
-titulo("Média, mediana, média aparada, variância e desvio padrão:")
+titulo("Média, mediana, média aparada, variância, desvio padrão, assimetria:")
 print(f"Média: {dj[precos_elegiveis]["price_num"].mean():.2f}")
 print(f"Mediana: {dj[precos_elegiveis]["price_num"].median():.2f}")
 print(f"Media aparada: {trim_mean(dj.loc[precos_elegiveis, "price_num"], 0.1):.2f}")
@@ -60,6 +60,7 @@ print(f"Media aparada: {trim_mean(dj.loc[precos_elegiveis, "price_num"], 0.1):.2
 # O pandas divide por n − 1, como se faz numa amostra
 print(f"Variância: {dj.loc[precos_elegiveis, "price_num"].var():.2f}")
 print(f"Desvio Padrão: {dj.loc[precos_elegiveis, "price_num"].std():.2f}")
+print(f"Assimetria: {skew(dj.loc[precos_elegiveis, "price_num"]):.2f}")
 print()
 
 # O resumo numa tabela: contagem, média, desvio-padrão, mínimo,
@@ -121,16 +122,88 @@ titulo("Mediana do preço em cada freguesia")
 # um ou dois anúncios mudam muito a mediana
 print(dj[precos_elegiveis].groupby("neighbourhood_cleansed_ok")["price_num"].agg(["count", "median"]).sort_values("median", ascending=False))
 
+# --- Os gráficos, todos numa só janela ---
+
+# Uma figura dividida em 6 colunas e 2 linhas. Cada nome ocupa as colunas onde aparece:
+# em cima, os dois histogramas do preço (3 colunas cada);
+# em baixo, o box plot por freguesia (4 colunas) e o histograma do logaritmo (2 colunas)
+fig, eixos = plt.subplot_mosaic([["todos"] * 3 + ["ate_1000"] * 3,
+                                 ["freguesias"] * 4 + ["log"] * 2],
+                                figsize=(16, 9))
+
 # --- Box plot do preço, uma caixa por freguesia ---
 
 # Gráfico 1: uma caixa por freguesia (por ordem alfabética). A linha dentro da caixa
 # é a mediana; os círculos são os preços fora dos limites da regra do box plot
-ax = dj[precos_elegiveis].boxplot(column="price_num", by="neighbourhood_cleansed_ok", rot=90, figsize=(12, 6))
+ax = dj[precos_elegiveis].boxplot(column="price_num", by="neighbourhood_cleansed_ok", rot=90, ax=eixos["freguesias"])
 plt.suptitle("")                                     # tirar o título automático do pandas
 ax.set_title("Preço por noite, por freguesia (eixo cortado nos 1 000 €)")
 ax.set_xlabel("")
 ax.set_ylabel("Preço por noite (€)")
-plt.ylim(0, 1000)                                     # cortar o eixo: sem isto, o 3 191 € espreme as caixas
-plt.tight_layout()                                    # não cortar os nomes das freguesias
+ax.set_ylim(0, 1000)                                  # cortar o eixo: sem isto, o 3 191 € espreme as caixas
+
+
+# --- Histograma do preço ---
+
+titulo("Histograma e assimetria do preço")
+
+# Os 14 975 preços elegíveis, numa variável à parte para não repetir o .loc
+precos = dj.loc[precos_elegiveis, "price_num"]
+
+# Gráfico 2: dois histogramas lado a lado. À esquerda, todos os preços;
+# à direita, só até 1 000 €, para se ver a forma (o 3 191 € encosta tudo à esquerda)
+ax1 = eixos["todos"]
+ax2 = eixos["ate_1000"]
+ax1.hist(precos, bins=50)
+ax1.set_title("Todos os preços")
+ax1.set_xlabel("Preço por noite (€)")
+ax1.set_ylabel("Nº de anúncios")
+ax2.hist(precos[precos <= 1000], bins=50)
+ax2.set_title("Só os preços até 1 000 € (eixo cortado)")
+ax2.set_xlabel("Preço por noite (€)")
+# As três medidas dos preços, desenhadas nos dois histogramas.
+# São sempre as dos 14 975 preços, também no painel da direita (que só mostra até 1 000 €)
+media = precos.mean()
+mediana = precos.median()
+dp = precos.std()
+
+# Em cada painel: uma linha vertical na média, outra na mediana, uma faixa
+# de 1 desvio-padrão à volta da média e linhas no 2.º e no 3.º desvio-padrão
+for ax in [ax1, ax2]:
+    ax.axvline(media, color="red", label=f"Média: {media:.2f} €")
+    ax.axvline(mediana, color="yellow", label=f"Mediana: {mediana:.2f} €")
+    ax.axvspan(media - dp, media + dp, color="green", alpha=0.1,
+               label=f"Média ± 1 desvio-padrão ({dp:.2f} €)")
+    # Linhas no 2.º e no 3.º desvio-padrão, só do lado direito:
+    # do lado esquerdo cairiam abaixo de 0 € (−88,92 € e −219,33 €), onde não há preços
+    ax.axvline(media + 2 * dp, color="green", linestyle="--",
+               label=f"Média + 2 desvios-padrão ({media + 2 * dp:.2f} €)")
+    ax.axvline(media + 3 * dp, color="green", linestyle=":",
+               label=f"Média + 3 desvios-padrão ({media + 3 * dp:.2f} €)")
+    ax.legend()
+
+
+# -- O logaritmo e assimetria ---
+
+log_precos = np.log(precos)
+print(f"Assimetria do logaritmo dos preços: {skew(log_precos).round(2)}")
+
+
+# Gráfico 3: o histograma do logaritmo do preço. O logaritmo encolhe os preços
+# grandes muito mais do que os pequenos, por isso a cauda da direita aproxima-se do resto
+ax = eixos["log"]
+ax.hist(log_precos, bins=50)
+ax.set_title("Logaritmo do preço por noite")
+ax.set_xlabel("log(preço)")
+ax.set_ylabel("Nº de anúncios")
+ax.axvline(log_precos.mean(), color="red", label=f"Média: {log_precos.mean():.2f}")
+ax.axvline(log_precos.median(), color="yellow", label=f"Mediana: {log_precos.median():.2f}")
+ax.legend()
+plt.tight_layout()
+
+# Mostrar os três gráficos ao mesmo tempo, todos na mesma janela.
+# Um só plt.show() no fim do ficheiro: com dois, o Mac voltava a mostrar o primeiro gráfico
 plt.show()
+
+
 
