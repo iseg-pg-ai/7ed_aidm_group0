@@ -101,6 +101,19 @@ print(f"Anúncios que sobram: {len(sem_baleias)}")
 print(f"Encontrados no registo: {sem_baleias['em_lisboa'].sum()}")
 print(f"Percentagem de encontrados: {sem_baleias['em_lisboa'].mean() * 100:.1f} %")
 
+# --- A coluna "zona" ---
+
+titulo("A coluna 'zona'")
+
+contagem = dj["neighbourhood_cleansed_ok"].value_counts()
+maiores = contagem.index[:6]
+print(f"As 6 freguesias com mais anúncios: {list(maiores)}")
+print()
+print("Contagem do nº anúncios pelas 6 maiores freguesias e 'outras':")
+dj["zona"] = dj["neighbourhood_cleansed_ok"].where(dj["neighbourhood_cleansed_ok"].isin(maiores), "outras")
+print(dj["zona"].value_counts())
+
+
 # plt.show()
 
 
