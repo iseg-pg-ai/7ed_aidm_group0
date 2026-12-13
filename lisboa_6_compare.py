@@ -279,17 +279,25 @@ fig.tight_layout(w_pad=4, h_pad=3)
 
 titulo("Os anúncios que dizem estar isentos de registo pedem estadias longas")
 
-# Definir um número mínimo de noites para a máscara
+# Estadia longa = o anúncio pede 30 noites ou mais. Porquê 30: a lei do Alojamento Local
+# (DL 128/2014) fala de estadias de menos de 30 dias; a partir daí pode ser um arrendamento
+# normal, que não precisa de registo de AL (ainda por confirmar no texto da lei).
+# A coluna nova guarda True/False em cada anúncio, para depois a usar no groupby
 estadia_longa = dj["minimum_nights"] >= 30
 dj["estadia_longa"] = estadia_longa
-# Sample com a máscara (estadia 30 dias no mínimo) aplicada:
-print(f"Uma amostra de anúncios que exigem estadias longas (mais de 30 dias):")
+# 10 anúncios ao acaso com estadia longa, para ver que a máscara escolheu bem
+# (random_state=42: sai sempre a mesma amostra)
+print(f"Uma amostra de anúncios que exigem estadias longas (30 noites ou mais):")
 print(dj[estadia_longa][["minimum_nights"]].sample(10, random_state=42))
 # Contagem de verdadeiros e falsos (anúncios vazios dão sempre False)
+# Com os nossos dados: 607 True e 16 546 False; os 47 vazios contam como False
 print(f"Contagem de vazios na coluna minimum_nights: {dj["minimum_nights"].isna().sum()}")
 print()
 print(estadia_longa.value_counts())
-# Agrupar resultados por estad da licença
+# Por estado da licença: nº de anúncios, a mediana das noites mínimas, quantos pedem estadia longa
+# (somar True/False conta os True) e que parte (a média de True/False, de 0 a 1).
+# Com os nossos dados: isento 508 de 3 405 (14,9 %), no registo 32 de 10 442 (0,3 %),
+# não encontrado 1,5 %, vazio 2,9 %. Dos 607 anúncios com estadia longa, 508 são isentos
 estadia_longa_estados = dj.groupby("estado").agg(
     num_anuncios = ("id", "count"),
     mediana = ("minimum_nights", "median"),
@@ -303,24 +311,33 @@ print(estadia_longa_estados)
 
 titulo("Que colunas de números andam juntas (correlação)")
 
+# As 8 colunas de números que vamos comparar duas a duas. A correlação vai de −1 a 1:
+# perto de 1 = quando uma sobe, a outra também sobe; perto de −1 = quando uma sobe, a outra desce;
+# perto de 0 = não andam juntas
 cols = ["price_estat", "accommodates", "availability_365",
          "number_of_reviews_ltm", "host_n", "review_scores_rating",
            "minimum_nights", "superhost_sim"]
 
-
+# Pearson usa os próprios valores e mede se os pontos ficam perto de uma linha reta,
+# por isso os preços muito altos puxam-no. Spearman troca cada valor pela sua posição
+# (1.º, 2.º, 3.º...) e mede só "sobem juntas?": um preço extremo é apenas o último da fila.
+# Com os nossos dados: preço × hóspedes 0,56 (Pearson) e 0,61 (Spearman)
 print("Pearson:")
 print(dj[cols].corr().round(2))
 print()
 print("Spearman:")
 print(dj[cols].corr(method="spearman").round(2))
 
-# Dividir número de hóspedes em bandas
-
+# Dividir o nº de hóspedes em 5 classes (ideia da Sónia), para ver o preço subir de classe em classe.
+# right=False: cada classe inclui o número da esquerda, não o da direita
+# [1, 3) → "1-2" | [3, 5) → "3-4" | [5, 7) → "5-6" | [7, 9) → "7-8" | [9, ∞) → "9 ou mais"
 dj["classe_hospedes"] = pd.cut(dj["accommodates"],
                         bins = [1, 3, 5, 7, 9, np.inf],
                         labels =["1-2", "3-4", "5-6", "7-8", "9 ou mais"],
                         right=False)
 
+# Por classe: quantos anúncios têm preço, a média e a mediana do preço.
+# Com os nossos dados, as medianas sobem sempre: 101 / 153 / 204 / 258 / 377 €
 preco_por_classe = dj.groupby("classe_hospedes").agg(
     num_anuncios = ("price_estat", "count"),
     media = ("price_estat", "mean"),
@@ -330,11 +347,16 @@ print()
 print("O preço visto por classe:")
 print(preco_por_classe.round(2))
 
-# Correlação entre bandas de hóspedes e preço
+# Correlação entre a classe de hóspedes e o preço, um anúncio de cada vez.
+# A correlação só funciona com números: .cat.codes troca cada classe pela sua posição
+# ("1-2" → 0, "3-4" → 1, ... "9 ou mais" → 4). Com os nossos dados: 0,57
 print("Correlação Spearman entre bandas de hóspedes e preço:")
 bandas_hospedes = dj["classe_hospedes"].cat.codes
 print(dj["price_estat"].corr(bandas_hospedes, method="spearman").round(2))
 
+# A mesma pergunta, mas só com as 5 medianas da tabela. Dá 1,00 porque 5 medianas que sobem
+# sempre estão perfeitamente por ordem; não quer dizer que a ligação seja perfeita.
+# Para o slide conta o 0,57 (um anúncio de cada vez), nunca o 1,00.
 # A posição de cada classe (0 a 4), com o mesmo índice da tabela, para o pandas emparelhar as linhas
 index_ajustado = pd.Series(range(len(preco_por_classe)), index=preco_por_classe.index)
 print("Correlação Spearman entre bandas de hóspedes e medianas da tabela preço-por-classe:")
@@ -345,12 +367,18 @@ print()
 
 titulo("os quatro estados lado a lado")
 
+# Uma linha por estado da licença, para comparar os quatro grupos de anúncios:
+# quantos são, que parte tem anfitrião superhost (a média de 0/1), a nota do meio
+# e quantos têm nota ("count" não conta as notas vazias).
+# Com os nossos dados: os "no registo" têm mais superhosts (36,47 %, contra 20,85 a 27,67 % nos outros);
+# as notas medianas quase não mudam (4,68 a 4,77)
 estados_por_anuncio = dj.groupby("estado").agg(
     num_anuncios = ("id", "count"),
     pct_superhost = ("superhost_sim", "mean"),
     nota_mediana = ("review_scores_rating", "median"),
     com_nota = ("review_scores_rating", "count")
 )
+# Só a coluna do superhost passa a percentagem (vezes 100); as outras ficam como estão
 estados_por_anuncio["pct_superhost"] = (estados_por_anuncio["pct_superhost"] * 100).round(2)
 
 print("Estados por anúncio:")
