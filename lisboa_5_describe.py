@@ -1,354 +1,572 @@
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
+# -*- coding: utf-8 -*-
+"""
+lisboa_5_describe.py
+
+ETAPA 5 — ANÁLISE DESCRITIVA
+Projeto: Airbnb Lisboa vs. Registo Nacional de Alojamento Local (RNAL)
+
+Entrada:
+    4_ready.csv
+
+Saídas:
+    resultados_lisboa_5/*.csv
+    resultados_lisboa_5/*.png
+    pipeline_report.html (secção da etapa 5 acrescentada/atualizada)
+
+Esta etapa é exclusivamente analítica:
+- Não altera 4_ready.csv.
+- Não elimina nem imputa registos.
+- Não repete o join.
+- Não converte a moeda nem assume que os preços são euros.
+- Mantém os outliers nos resumos estatísticos.
+"""
+
 from pathlib import Path
-from scipy.stats import trim_mean, skew, kurtosis 
+from datetime import datetime
+import html
+import os
+import sys
 
-pd.set_option("display.max_columns", None)   # mostrar todas as colunas, sem "..."
-pd.set_option("display.width", 500)          # deixar a linha ir até 250 caracteres
+import numpy as np
+import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
-DATA = Path(__file__).parent / "data"
 
-dj = pd.read_csv(DATA / "4_ready.csv", parse_dates=["first_review", "last_review"], dtype={"numero": "Int64", "NrRNAL": "Int64", "NrUtentes": "Int64"})
+# =====================================================================
+# 1. CONFIGURAÇÃO
+# =====================================================================
 
+PASTA = Path(
+    os.environ.get(
+        "AIRBNB_PROJECT_DIR",
+        r"C:\Users\tamar\OneDrive\Ambiente de Trabalho\Documentos\Pós Graduação AI e Machine Learning\2. AI Data Modeling\Airbnb_Lisboa_relatorio_e_apresentacao\scripts"
+    )
+)
+FICHEIRO_ENTRADA = PASTA / "4_ready.csv"
+FICHEIRO_RELATORIO = PASTA / "pipeline_report.html"
+PASTA_RESULTADOS = PASTA / "resultados_lisboa_5"
+
+MARCADOR_INICIO = "<!-- BEGIN ETAPA 5 DESCRIBE -->"
+MARCADOR_FIM = "<!-- END ETAPA 5 DESCRIBE -->"
+
+ESTADOS_JOIN = ["no registo", "não encontrado", "isento", "vazio"]
+
+
+# =====================================================================
+# 2. FUNÇÕES AUXILIARES
+# =====================================================================
 
 def titulo(texto):
-    """Imprime uma linha em branco e o título de secção"""
+    """Imprime uma linha em branco e o título de secção."""
     print()
-    print(f"=== {texto} ===")
+    print(f"==={texto}===")
     print()
 
-titulo("As 4 faixas da host_band")
 
-# Cortar host_n em 4 faixas. right=False: cada faixa inclui o número da esquerda, não o da direita
-# [1, 2) → "1" | [2, 6) → "2 a 5" | [6, 21) → "6 a 20" | [21, ∞) → "mais de 20"
-corte = pd.cut(dj["host_n"],
-                         bins = [1, 2, 6, 21, np.inf],
-                         labels = ["1", "2 a 5", "6 a 20", "mais de 20"],
-                         right=False)
-
-# Cada anúncio recebe a faixa do seu anfitrião
-dj["host_band"] = corte
-
-# Nº de anúncios em cada faixa (sort=False mantém a ordem das faixas, em vez de ordenar pela contagem)
-print(dj["host_band"].value_counts(sort=False))
-
-
-# --- Estatísticas dos preços elegíveis ---
-
-titulo("Quantos preços temos para trabalhar?")
-# Os preços que entram nas contas: os que existem e não são bloqueios.
-# precos_elegiveis é uma máscara (True/False em cada linha). Dá 14 975 True,
-# os mesmos preços que estão no price_estat
-precos_nao_vazios = dj["price_num"].notna()
-bloqueios = dj["bloqueio"]
-precos_elegiveis = precos_nao_vazios & ~bloqueios
-
-# Confirmar a contagem: 15 046 preços não vazios − 71 bloqueios = 14 975
-print(f"Contagem: {precos_nao_vazios.sum()} preços não vazios - {bloqueios.sum()} bloqueios = {precos_nao_vazios.sum() - bloqueios.sum()}")
-
-# O preço típico, de três maneiras. A média (171,90) fica 30 € acima da mediana (141,50):
-# os anúncios mais caros puxam-na para cima. A média aparada tira os 10 % mais baratos
-# e os 10 % mais caros antes de fazer a média, por isso fica no meio (151,71)
-titulo("Média, mediana, média aparada, variância, desvio padrão, assimetria:")
-print(f"Média: {dj[precos_elegiveis]["price_num"].mean():.2f}")
-print(f"Mediana: {dj[precos_elegiveis]["price_num"].median():.2f}")
-print(f"Media aparada: {trim_mean(dj.loc[precos_elegiveis, "price_num"], 0.1):.2f}")
-
-# Quanto os preços variam à volta da média. A variância está em euros ao quadrado;
-# o desvio-padrão (a raiz da variância) volta a estar em euros.
-# O pandas divide por n − 1, como se faz numa amostra
-print(f"Variância: {dj.loc[precos_elegiveis, "price_num"].var():.2f}")
-print(f"Desvio Padrão: {dj.loc[precos_elegiveis, "price_num"].std():.2f}")
-print(f"Assimetria: {skew(dj.loc[precos_elegiveis, "price_num"]):.2f}")
-print()
-
-# O resumo numa tabela: contagem, média, desvio-padrão, mínimo,
-# quartis (25 %, 50 % = a mediana, 75 %) e máximo
-print(dj.loc[precos_elegiveis, "price_num"].describe().round(2))
-
-
-# --- Quartis e Outliers ---
-
-titulo("Calcular quartis:")
-
-# Q1 e Q3: o preço abaixo do qual ficam 25 % e 75 % dos anúncios.
-# Entre os dois está a metade do meio dos preços (de 100 € a 203,50 €)
-q1 = dj.loc[precos_elegiveis, "price_num"].quantile(0.25)
-q3 = dj.loc[precos_elegiveis, "price_num"].quantile(0.75)
-
-# IQR: a largura da caixa do box plot (Q3 − Q1 = 103,50 €)
-iqr = q3 - q1
-
-# A regra do box plot: um preço é fora do normal se ficar mais de 1,5 × IQR
-# abaixo do Q1 ou acima do Q3. Aqui os limites são −55,25 € e 358,75 €.
-# Não são os da fase 2 (362,5), porque lá se usou o price_num com os bloqueios
-limite_baixo = q1 - 1.5 * iqr
-limite_alto = q3 + 1.5 * iqr 
-
-# Máscara dos outliers: True nos preços fora dos limites.
-# Atenção: tem só as 14 975 linhas elegíveis, não as 17 153 do dj,
-# por isso não se pode usar diretamente em dj.loc[...]
-outliers = (dj.loc[precos_elegiveis, "price_num"] < limite_baixo) | (dj.loc[precos_elegiveis, "price_num"] > limite_alto)
-
-print(f"q1: {q1}, q3: {q3}, iqr: {iqr}, baixo: {limite_baixo}, alto: {limite_alto}")
-
-# Os índices das linhas que são outliers. Com eles já se pode ir buscar essas linhas ao dj
-indices_outliers = outliers[outliers].index
-
-titulo("Um sample de alguns outliers")
-
-# As colunas a mostrar. O preco_por_pessoa ajuda a ver se um preço alto vem de uma casa grande
-cols = ["price_num", "preco_por_pessoa", "room_type", "accommodates", "property_type", "host_band",  "neighbourhood_cleansed_ok"]
-
-# 10 outliers ao acaso. random_state=42 faz sair sempre os mesmos 10.
-# O que se vê: quase todos são casas inteiras para muitos hóspedes, não erros de preço
-print(dj.loc[indices_outliers, cols].sample(10, random_state=42))
-print()
-
-# Quantos outliers há de cada lado: 893 acima de 358,75 € e nenhum abaixo
-# (o limite de baixo é negativo, e não há preços negativos)
-print(f"Total outliers encontrados acima do limite alto: {((dj.loc[precos_elegiveis, "price_num"] > limite_alto).sum())}")
-print(f"Total outliers encontrados abaixo do limite baixo: {((dj.loc[precos_elegiveis, "price_num"] < limite_baixo).sum())}")
-
-
-# --- Mediana do preço em cada freguesia ---
-
-titulo("Mediana do preço em cada freguesia")
-
-# Mediana do preço em cada uma das 24 freguesias, da mais cara para a mais barata,
-# com o n (count) ao lado. Usa-se a mediana porque os preços têm uma cauda à direita.
-# Cuidado com as freguesias com poucos preços (Carnide 28, Santa Clara 35, Marvila 76):
-# um ou dois anúncios mudam muito a mediana
-print(dj[precos_elegiveis].groupby("neighbourhood_cleansed_ok")["price_num"].agg(["count", "median"]).sort_values("median", ascending=False))
-
-# --- Os gráficos, todos numa só janela ---
-
-# Uma figura dividida em 6 colunas e 2 linhas. Cada nome ocupa as colunas onde aparece:
-# em cima, os dois histogramas do preço (3 colunas cada);
-# em baixo, o box plot por freguesia (4 colunas) e o histograma do logaritmo (2 colunas)
-fig, eixos = plt.subplot_mosaic([["todos"] * 3 + ["ate_1000"] * 3,
-                                 ["freguesias"] * 4 + ["log"] * 2],
-                                figsize=(16, 9))
-
-# --- Box plot do preço, uma caixa por freguesia ---
-
-# Gráfico 1: uma caixa por freguesia (por ordem alfabética). A linha dentro da caixa
-# é a mediana; os círculos são os preços fora dos limites da regra do box plot
-ax = dj[precos_elegiveis].boxplot(column="price_num", by="neighbourhood_cleansed_ok", rot=90, ax=eixos["freguesias"])
-plt.suptitle("")                                     # tirar o título automático do pandas
-ax.set_title("Preço por noite, por freguesia (eixo cortado nos 1 000 €)")
-ax.set_xlabel("")
-ax.set_ylabel("Preço por noite (€)")
-ax.set_ylim(0, 1000)                                  # cortar o eixo: sem isto, o 3 191 € espreme as caixas
-
-
-# --- Histograma do preço ---
-
-titulo("Histograma e assimetria do preço")
-
-# Os 14 975 preços elegíveis, numa variável à parte para não repetir o .loc
-precos = dj.loc[precos_elegiveis, "price_num"]
-
-# Gráfico 2: dois histogramas lado a lado. À esquerda, todos os preços;
-# à direita, só até 1 000 €, para se ver a forma (o 3 191 € encosta tudo à esquerda)
-ax1 = eixos["todos"]
-ax2 = eixos["ate_1000"]
-ax1.hist(precos, bins=50)
-ax1.set_title("Todos os preços")
-ax1.set_xlabel("Preço por noite (€)")
-ax1.set_ylabel("Nº de anúncios")
-ax2.hist(precos[precos <= 1000], bins=50)
-ax2.set_title("Só os preços até 1 000 € (eixo cortado)")
-ax2.set_xlabel("Preço por noite (€)")
-# As três medidas dos preços, desenhadas nos dois histogramas.
-# São sempre as dos 14 975 preços, também no painel da direita (que só mostra até 1 000 €)
-media = precos.mean()
-mediana = precos.median()
-dp = precos.std()
-
-# Em cada painel: uma linha vertical na média, outra na mediana, uma faixa
-# de 1 desvio-padrão à volta da média e linhas no 2.º e no 3.º desvio-padrão
-for ax in [ax1, ax2]:
-    ax.axvline(media, color="red", label=f"Média: {media:.2f} €")
-    ax.axvline(mediana, color="yellow", label=f"Mediana: {mediana:.2f} €")
-    ax.axvspan(media - dp, media + dp, color="green", alpha=0.1,
-               label=f"Média ± 1 desvio-padrão ({dp:.2f} €)")
-    # Linhas no 2.º e no 3.º desvio-padrão, só do lado direito:
-    # do lado esquerdo cairiam abaixo de 0 € (−88,92 € e −219,33 €), onde não há preços
-    ax.axvline(media + 2 * dp, color="green", linestyle="--",
-               label=f"Média + 2 desvios-padrão ({media + 2 * dp:.2f} €)")
-    ax.axvline(media + 3 * dp, color="green", linestyle=":",
-               label=f"Média + 3 desvios-padrão ({media + 3 * dp:.2f} €)")
-    ax.legend()
-
-
-# --- O logaritmo e a assimetria ---
-
-# O logaritmo de cada preço, numa variável à parte (a coluna price_num não muda).
-# Todos os preços são maiores que 0 (o mais baixo é 14 €), por isso o logaritmo existe em todos.
-# A assimetria desce de 4,52 para 0,09: com o logaritmo, a forma fica quase a de um sino
-log_precos = np.log(precos)
-print(f"Assimetria do logaritmo dos preços: {skew(log_precos).round(2)}")
-
-
-# Gráfico 3: o histograma do logaritmo do preço. O logaritmo encolhe os preços
-# grandes muito mais do que os pequenos, por isso a cauda da direita aproxima-se do resto
-ax = eixos["log"]
-ax.hist(log_precos, bins=50)
-ax.set_title("Logaritmo do preço por noite")
-ax.set_xlabel("log(preço)")
-ax.set_ylabel("Nº de anúncios")
-ax.axvline(log_precos.mean(), color="red", label=f"Média: {log_precos.mean():.2f}")
-ax.axvline(log_precos.median(), color="yellow", label=f"Mediana: {log_precos.median():.2f}")
-ax.legend()
-plt.tight_layout()                                    # arrumar a janela dos preços: não cortar títulos nem nomes
-
-
-# --- Média das médias e média ponderada ---
-
-titulo("Média das médias e média ponderada")
-
-# Por freguesia: quantos preços (count) e a média, da freguesia mais cara para a mais barata.
-# As contas usam as médias sem arredondar; o .round(2) é só para imprimir
-por_freguesia = dj[precos_elegiveis].groupby("neighbourhood_cleansed_ok")["price_num"].agg(["count", "mean"]).sort_values("mean", ascending=False)
-print(por_freguesia.round(2))
-print(f"Total preços encontrados: {por_freguesia["count"].sum()}")
-print()
-
-# Média das médias (148,32 €): cada freguesia conta o mesmo, seja Santa Clara (35 preços)
-# ou Santa Maria Maior (3 399). As freguesias pequenas, quase todas mais baratas, puxam-na para baixo
-print(f"Média das médias: {por_freguesia["mean"].mean().round(2)}")
-
-# Média ponderada (171,90 €): cada média pesa tanto quanto o nº de preços da freguesia.
-# Dá exatamente a média geral dos 14 975 preços (linha "Média" no início)
-media_ponderada = (por_freguesia["mean"] * por_freguesia["count"]).sum() / por_freguesia["count"].sum()
-print(f"Média ponderada: {media_ponderada:.2f}")
-
-# Outra forma de calcular, com o numpy:
-# print(np.average(por_freguesia["mean"], weights=por_freguesia["count"]).round(2))
-
-# --- Coeficiente de Variação por freguesia ---
-
-titulo("Coeficiente de Variação por freguesia")
-
-# Por freguesia: quantos preços, a média e o desvio-padrão
-print("Tabela com contagem, média e desvio padrão:")
-variacao = dj[precos_elegiveis].groupby("neighbourhood_cleansed_ok")["price_num"].agg(["count", "mean", "std"])
-print(variacao.round(2))
-
-print()
-print("Tabela com coeficiente de variação calculado:")
-# Coluna nova cv: o desvio-padrão a dividir pela média, vezes 100, linha a linha.
-# Dividir pela média permite comparar freguesias caras com baratas.
-# No topo Marvila (138 %, só 76 preços: um ou dois anúncios caros chegam), no fundo Carnide (49 %).
-# Arroios (98 %) varia muito com 1 832 preços: isso já é real, não é acaso
-variacao["cv"] = (variacao["std"] / variacao["mean"]) * 100
-print(variacao.sort_values("cv", ascending=False).round(2))
-
-# --- Curtose do preço ---
-
-titulo("Curtose do preço")
-
-# A curtose diz se há muitos preços muito longe do centro, comparado com um sino.
-# Há duas versões, que diferem exatamente em 3; diz sempre qual usas:
-# fisher (a do scipy por defeito) compara com 0, o sino dá 0 → 47,17
-# pearson (fisher=False) compara com 3, o sino dá 3 → 50,17
-# Muito acima do sino: há muitos preços extremos (a cauda comprida à direita)
-
-print(f" Curtose (fisher): {kurtosis(precos):.2f}")
-print(f" Curtose (pearson): {kurtosis(precos, fisher=False):.2f}")
-
-
-# --- Preencher os preços vazios com a mediana, só para mostrar ---
-
-titulo("Preencher os preços vazios com a mediana (só para mostrar)")
-
-# Uma técnica da aula 3: trocar os preços vazios pela mediana. Não a usamos no projeto,
-# porque os vazios não estão espalhados ao acaso (fase 2, passo 9); aqui só se mostra o que ela faz.
-# O price_imput é uma variável à parte: o price_estat e o dj não mudam
-
-print(f"Nº de vazios encontrados na coluna de preço: {dj["price_estat"].isna().sum()}")
-
-price_imput = dj["price_estat"].fillna(dj["price_estat"].median())
-print(f"Nº de vazios encontrados na coluna de preço, imputada com a mediana: {price_imput.isna().sum()}")
-
-print()
-print(f"Sample da tabela original e imputada, lado a lado:")
-print(pd.DataFrame({"original": dj["price_estat"], "imputado": price_imput}).sample(10, random_state=4).round(2))
-print()
-
-# As duas colunas lado a lado. A mediana fica igual (141,50), a média desce (171,90 → 168,04)
-# e o desvio-padrão encolhe (130,41 → 122,27): 2 178 preços iguais no centro
-# fazem parecer que os preços variam menos do que variam
-print(pd.DataFrame({"original": dj["price_estat"].agg(["count", "mean", "median", "std"]).round(2),
-                    "imputado": price_imput.agg(["count", "mean", "median", "std"]).round(2)}))
-
-
-# --- As colunas de categorias ---
-
-titulo("As categorias: contagens e percentagens")
-
-# Para cada coluna de categorias: quantos anúncios de cada valor e a percentagem,
-# e depois o valor mais comum (a moda). Cada coluna soma 17 153 anúncios.
-# dropna=False conta também os vazios (nenhuma destas colunas tem).
-# O "vazio" do estado não é uma célula vazia: é um valor, o anúncio sem licença
-cols = ["estado", "room_type", "host_band"]
-
-for c in cols:
-    print(f"Coluna: {c}")
-    # A host_band sai pela ordem das faixas (sort=False); as outras, da maior para a menor.
-    # normalize=True dá a fração de cada valor; vezes 100 fica em percentagem
-    if c == "host_band":
-        print(pd.DataFrame({"anúncios": dj[c].value_counts(dropna=False, sort=False),
-                          "percentagem": (dj[c].value_counts(dropna=False, sort=False, normalize=True) * 100).round(1)}))
-       
+def ler_dados(caminho):
+    if not caminho.exists():
+        raise FileNotFoundError(
+            f"Não foi encontrado o ficheiro:\n{caminho}\n\n"
+            "Confirma que a etapa 4 foi executada e que 4_ready.csv "
+            "está na pasta do projeto."
+        )
+    return pd.read_csv(
+        caminho,
+        encoding="utf-8-sig",
+        low_memory=False,
+        dtype={"id": "string", "host_id": "string"}
+    )
+
+
+def tabela_html(df):
+    if df.empty:
+        return "<p><em>Sem registos para apresentar.</em></p>"
+    return df.to_html(
+        index=False, border=0, classes="dados", escape=True, na_rep="—"
+    )
+
+
+def guardar_csv(df, nome):
+    caminho = PASTA_RESULTADOS / nome
+    df.to_csv(caminho, index=False, encoding="utf-8-sig")
+    return caminho
+
+
+def adicionar_secao_relatorio(titulo_secao, conteudo_html):
+    if not FICHEIRO_RELATORIO.exists():
+        raise FileNotFoundError(
+            f"Não foi encontrado {FICHEIRO_RELATORIO.name}. "
+            "É necessário usar o relatório completo das etapas 1 a 4."
+        )
+
+    texto = FICHEIRO_RELATORIO.read_text(encoding="utf-8")
+    if "</body>" not in texto:
+        raise ValueError("O relatório não contém </body>; não foi alterado.")
+
+    inicio_existe = MARCADOR_INICIO in texto
+    fim_existe = MARCADOR_FIM in texto
+    if inicio_existe != fim_existe:
+        raise ValueError(
+            "O relatório contém apenas um marcador da etapa 5. "
+            "Não foi alterado para proteger o histórico."
+        )
+
+    secao = (
+        f"\n{MARCADOR_INICIO}\n"
+        f"<section><h2>{html.escape(titulo_secao)}</h2>"
+        f"{conteudo_html}</section>\n"
+        f"{MARCADOR_FIM}\n"
+    )
+
+    if inicio_existe:
+        i = texto.index(MARCADOR_INICIO)
+        f = texto.index(MARCADOR_FIM) + len(MARCADOR_FIM)
+        texto = texto[:i] + secao + texto[f:]
     else:
-        print(pd.DataFrame({"anúncios": dj[c].value_counts(dropna=False),
-                        "percentagem": (dj[c].value_counts(dropna=False, normalize=True) * 100).round(1)}))
-    # A moda: o valor mais comum ([0] tira o primeiro, caso haja empate)
-    print(f"Valor mais comum (moda): {dj[c].mode()[0]}")
-    print()
+        texto = texto.replace("</body>", secao + "</body>", 1)
 
-# --- Gráfico das categorias: o estado da licença ---
-
-# Gráfico 4, numa segunda janela: uma barra por estado, da maior para a menor.
-# Por cima de cada barra, o nº de anúncios e a percentagem
-estados = dj["estado"].value_counts(dropna=False)
-percentagens = (estados / estados.sum() * 100).round(1)
-
-fig_estados, ax = plt.subplots(figsize=(8, 5))
-barras = ax.bar(estados.index, estados.values)
-ax.bar_label(barras, labels=[f"{n} ({p} %)" for n, p in zip(estados.values, percentagens.values)])
-ax.set_title(f"Estado da licença de cada anúncio ({estados.sum()} anúncios)")
-ax.set_ylabel("Nº de anúncios")
-ax.set_ylim(0, estados.max() * 1.1)     # espaço por cima da barra mais alta, para o texto caber
-fig_estados.tight_layout()
+    FICHEIRO_RELATORIO.write_text(texto, encoding="utf-8")
 
 
-# --- Gravar os gráficos em imagens, para os slides ---
+def estatisticas_numericas(serie):
+    x = pd.to_numeric(serie, errors="coerce").dropna()
+    if x.empty:
+        return {
+            "n": 0, "média": np.nan, "desvio_padrão": np.nan,
+            "mínimo": np.nan, "p05": np.nan, "p25": np.nan,
+            "mediana": np.nan, "p75": np.nan, "p90": np.nan,
+            "p95": np.nan, "p99": np.nan, "máximo": np.nan,
+        }
+    return {
+        "n": int(x.count()),
+        "média": x.mean(),
+        "desvio_padrão": x.std(),
+        "mínimo": x.min(),
+        "p05": x.quantile(.05),
+        "p25": x.quantile(.25),
+        "mediana": x.median(),
+        "p75": x.quantile(.75),
+        "p90": x.quantile(.90),
+        "p95": x.quantile(.95),
+        "p99": x.quantile(.99),
+        "máximo": x.max(),
+    }
 
-from matplotlib.transforms import Bbox
 
-# A pasta das imagens fica dentro de data/, por isso não vai para o GitHub
-FIGURAS = DATA / "figuras"
-FIGURAS.mkdir(exist_ok=True)       # cria a pasta se ainda não existir
-
-def gravar_parte(nome, *paineis):
-    """Grava só os painéis pedidos da janela dos preços, num ficheiro à parte"""
-    caixa = Bbox.union([p.get_tightbbox() for p in paineis])     # o retângulo que os contém
-    polegadas = caixa.transformed(fig.dpi_scale_trans.inverted())  # de píxeis para polegadas
-    fig.savefig(FIGURAS / nome, bbox_inches=polegadas.padded(0.1), dpi=150)
-
-gravar_parte("1_preco_por_freguesia.png", eixos["freguesias"])
-gravar_parte("2_histograma_preco.png", eixos["todos"], eixos["ate_1000"])
-gravar_parte("3_histograma_log_preco.png", eixos["log"])
-fig_estados.savefig(FIGURAS / "4_estados_licenca.png", dpi=150)
-
-# Mostrar todos os gráficos ao mesmo tempo, em duas janelas: a dos preços e a dos estados.
-# Um só plt.show(), no fim do ficheiro: com dois, o Mac voltava a mostrar o primeiro gráfico.
-# Tem de vir depois de gravar as imagens: quando fechas as janelas, os gráficos deixam de existir
-plt.show()
+def resumo_frequencia(serie, nome_coluna, total):
+    out = (
+        serie.value_counts(dropna=False)
+        .rename_axis(nome_coluna)
+        .reset_index(name="Anúncios")
+    )
+    out["Percentagem (%)"] = (out["Anúncios"] / total * 100).round(2)
+    return out
 
 
+def guardar_grafico(fig, nome):
+    caminho = PASTA_RESULTADOS / nome
+    fig.tight_layout()
+    fig.savefig(caminho, dpi=180, bbox_inches="tight")
+    plt.close(fig)
+    return caminho.name
 
+
+# =====================================================================
+# 3. EXECUÇÃO
+# =====================================================================
+
+def main():
+    titulo("1. Leitura e validação do dataset")
+
+    PASTA_RESULTADOS.mkdir(parents=True, exist_ok=True)
+    dados = ler_dados(FICHEIRO_ENTRADA)
+    n = len(dados)
+    colunas = dados.columns.tolist()
+
+    obrigatorias = [
+        "id", "host_id", "neighbourhood_cleansed",
+        "property_type", "room_type", "price_num",
+        "join_estado", "host_listing_band", "is_hotel",
+        "flag_hotel_keyword", "flag_anuncio_real",
+        "duplicate_group_id", "estado_duplicado",
+    ]
+    ausentes = [c for c in obrigatorias if c not in dados.columns]
+    if ausentes:
+        raise KeyError("Colunas obrigatórias ausentes: " + ", ".join(ausentes))
+    if dados["id"].isna().any() or dados["id"].duplicated().any():
+        raise ValueError("O dataset contém IDs Airbnb vazios ou duplicados.")
+
+    ids_entrada = dados["id"].copy()
+    print(f"Dataset: {FICHEIRO_ENTRADA.name}")
+    print(f"Registos: {n:,}")
+    print(f"Colunas: {len(colunas)}")
+    print(f"Hosts distintos: {dados['host_id'].nunique():,}")
+
+    # -----------------------------------------------------------------
+    # 2. Visão geral e estado do cruzamento
+    # -----------------------------------------------------------------
+    titulo("2. Visão geral e estados do cruzamento")
+
+    resumo_join = resumo_frequencia(
+        dados["join_estado"].astype("string").fillna("sem classificação"),
+        "Estado do cruzamento", n
+    )
+    resumo_join["Estado do cruzamento"] = pd.Categorical(
+        resumo_join["Estado do cruzamento"],
+        categories=ESTADOS_JOIN + ["sem classificação"],
+        ordered=True
+    )
+    resumo_join = resumo_join.sort_values("Estado do cruzamento")
+    resumo_join["Estado do cruzamento"] = resumo_join["Estado do cruzamento"].astype("string")
+
+    overview = pd.DataFrame([
+        {"Indicador": "Anúncios Airbnb", "Valor": n},
+        {"Indicador": "Anfitriões distintos", "Valor": dados["host_id"].nunique()},
+        {"Indicador": "Bairros/zones distintos", "Valor": dados["neighbourhood_cleansed"].nunique()},
+        {"Indicador": "Preços observados", "Valor": int(pd.to_numeric(dados["price_num"], errors="coerce").notna().sum())},
+        {"Indicador": "Preços em falta", "Valor": int(pd.to_numeric(dados["price_num"], errors="coerce").isna().sum())},
+        {"Indicador": "Correspondências RNAL", "Valor": int(dados["join_estado"].eq("no registo").sum())},
+    ])
+
+    # -----------------------------------------------------------------
+    # 3. Distribuição geográfica
+    # -----------------------------------------------------------------
+    titulo("3. Distribuição geográfica")
+
+    bairros = (
+        dados.groupby("neighbourhood_cleansed", dropna=False)
+        .agg(
+            anuncios=("id", "nunique"),
+            anfitrioes=("host_id", "nunique"),
+            preco_mediano=("price_num", "median"),
+            preco_observado=("price_num", "count"),
+        )
+        .reset_index()
+        .rename(columns={"neighbourhood_cleansed": "Bairro"})
+        .sort_values("anuncios", ascending=False)
+    )
+    bairros["percentagem_anuncios"] = (bairros["anuncios"] / n * 100).round(2)
+    bairros["preco_mediano"] = bairros["preco_mediano"].round(2)
+
+    join_bairro = pd.crosstab(
+        dados["neighbourhood_cleansed"],
+        dados["join_estado"],
+        dropna=False
+    ).reset_index().rename(columns={"neighbourhood_cleansed": "Bairro"})
+    for estado in ESTADOS_JOIN:
+        if estado not in join_bairro.columns:
+            join_bairro[estado] = 0
+    join_bairro = join_bairro[["Bairro"] + ESTADOS_JOIN]
+    join_bairro["Total"] = join_bairro[ESTADOS_JOIN].sum(axis=1)
+    join_bairro["Correspondência RNAL (%)"] = (
+        join_bairro["no registo"] / join_bairro["Total"] * 100
+    ).round(2)
+    join_bairro = join_bairro.sort_values("Total", ascending=False)
+
+    # -----------------------------------------------------------------
+    # 4. Tipologias e tipos de propriedade
+    # -----------------------------------------------------------------
+    titulo("4. Tipologias e tipos de propriedade")
+
+    resumo_room = resumo_frequencia(
+        dados["room_type"].astype("string").fillna("sem informação"),
+        "Tipologia (room_type)", n
+    )
+    resumo_tipo_analise = resumo_frequencia(
+        dados["tipo_unidade_analise"].astype("string").fillna("sem informação"),
+        "Tipologia agrupada", n
+    )
+    resumo_property = resumo_frequencia(
+        dados["property_type"].astype("string").fillna("sem informação"),
+        "Tipo de propriedade", n
+    )
+
+    # -----------------------------------------------------------------
+    # 5. Preços
+    # -----------------------------------------------------------------
+    titulo("5. Distribuição dos preços")
+
+    preco = pd.to_numeric(dados["price_num"], errors="coerce")
+    resumo_preco_geral = pd.DataFrame([estatisticas_numericas(preco)])
+    resumo_preco_geral.insert(0, "Grupo", "Todos os anúncios com preço observado")
+
+    preco_tipologia = []
+    for grupo, sub in dados.groupby("room_type", dropna=False):
+        linha = {"Grupo": "sem informação" if pd.isna(grupo) else str(grupo)}
+        linha.update(estatisticas_numericas(sub["price_num"]))
+        preco_tipologia.append(linha)
+    resumo_preco_tipologia = pd.DataFrame(preco_tipologia).sort_values("n", ascending=False)
+
+    # Preço por bairro, com n explícito; não se excluem extremos.
+    preco_bairro = (
+        dados.groupby("neighbourhood_cleansed", dropna=False)["price_num"]
+        .agg(n="count", mediana="median", média="mean", p75=lambda x: x.quantile(.75))
+        .reset_index()
+        .rename(columns={"neighbourhood_cleansed": "Bairro"})
+        .sort_values("n", ascending=False)
+    )
+    for c in ["mediana", "média", "p75"]:
+        preco_bairro[c] = preco_bairro[c].round(2)
+
+    # -----------------------------------------------------------------
+    # 6. Anfitriões e concentração
+    # -----------------------------------------------------------------
+    titulo("6. Dimensão e concentração dos anfitriões")
+
+    por_host = (
+        dados.groupby("host_id", dropna=False)["id"]
+        .nunique()
+        .rename("anuncios_no_dataset")
+        .reset_index()
+        .sort_values("anuncios_no_dataset", ascending=False)
+    )
+    n_hosts = len(por_host)
+    por_host["percentagem_anuncios"] = (
+        por_host["anuncios_no_dataset"] / n * 100
+    ).round(3)
+
+    host_distribution = resumo_frequencia(
+        pd.cut(
+            por_host["anuncios_no_dataset"],
+            bins=[0, 1, 5, 10, 20, np.inf],
+            labels=["1 anúncio", "2–5 anúncios", "6–10 anúncios",
+                    "11–20 anúncios", ">20 anúncios"],
+            include_lowest=True
+        ).astype("string"),
+        "Anúncios por anfitrião", n_hosts
+    )
+
+    top10 = por_host.head(10).copy()
+    top10["percentagem_acumulada_anuncios"] = (
+        top10["anuncios_no_dataset"].cumsum() / n * 100
+    ).round(2)
+
+    # Concentração calculada a partir dos anúncios efetivamente presentes
+    # no dataset, não a partir da carteira global do anfitrião fora de Lisboa.
+    host_concentration = pd.DataFrame([
+        {"Indicador": "Hosts distintos", "Valor": n_hosts},
+        {"Indicador": "Hosts com mais de um anúncio", "Valor": int((por_host["anuncios_no_dataset"] > 1).sum())},
+        {"Indicador": "Anúncios dos 10 maiores hosts (%)", "Valor": round(top10["anuncios_no_dataset"].sum() / n * 100, 2)},
+        {"Indicador": "Anúncios dos 1% maiores hosts (%)", "Valor": round(por_host.head(max(1, int(np.ceil(n_hosts * .01))))["anuncios_no_dataset"].sum() / n * 100, 2)},
+        {"Indicador": "Maior número de anúncios por host", "Valor": int(por_host["anuncios_no_dataset"].max())},
+    ])
+
+    # -----------------------------------------------------------------
+    # 7. Indicadores operacionais: hotéis e duplicados
+    # -----------------------------------------------------------------
+    titulo("7. Indicadores operacionais: hotéis e duplicados")
+
+    resumo_flags = pd.DataFrame([
+        {"Indicador": "Marcados por palavra-chave de hotel", "Anúncios": int(dados["flag_hotel_keyword"].fillna(False).astype(bool).sum())},
+        {"Indicador": "Classificados como hotel (is_hotel)", "Anúncios": int(dados["is_hotel"].fillna(False).astype(bool).sum())},
+        {"Indicador": "Marcados como anúncio real", "Anúncios": int(dados["flag_anuncio_real"].fillna(False).astype(bool).sum())},
+        {"Indicador": "Não marcados como anúncio real", "Anúncios": int((~dados["flag_anuncio_real"].fillna(False).astype(bool)).sum())},
+        {"Indicador": "Registos associados a grupos de duplicados", "Anúncios": int(dados["duplicate_group_id"].notna().sum())},
+        {"Indicador": "Grupos de duplicados identificados", "Anúncios": int(dados["duplicate_group_id"].nunique(dropna=True))},
+    ])
+    resumo_duplicados = resumo_frequencia(
+        dados["estado_duplicado"].astype("string").fillna("sem classificação"),
+        "Estado da análise de duplicados", n
+    )
+
+    # -----------------------------------------------------------------
+    # 8. Guardar tabelas e gráficos
+    # -----------------------------------------------------------------
+    titulo("8. Exportação de resultados")
+
+    tabelas = {
+        "resumo_geral.csv": overview,
+        "resumo_estados_join.csv": resumo_join,
+        "resumo_bairros.csv": bairros,
+        "join_por_bairro.csv": join_bairro,
+        "resumo_room_type.csv": resumo_room,
+        "resumo_tipologia_agrupada.csv": resumo_tipo_analise,
+        "resumo_property_type.csv": resumo_property,
+        "resumo_precos_geral.csv": resumo_preco_geral,
+        "resumo_precos_por_tipologia.csv": resumo_preco_tipologia,
+        "resumo_precos_por_bairro.csv": preco_bairro,
+        "resumo_dimensao_anfitrioes.csv": host_distribution,
+        "top_10_anfitrioes.csv": top10,
+        "concentracao_anfitrioes.csv": host_concentration,
+        "resumo_flags_operacionais.csv": resumo_flags,
+        "resumo_duplicados.csv": resumo_duplicados,
+    }
+    for nome, tabela in tabelas.items():
+        guardar_csv(tabela, nome)
+
+    graficos = []
+
+    # 1. Estados do join
+    fig, ax = plt.subplots(figsize=(8, 4.8))
+    plot_join = resumo_join.dropna(subset=["Estado do cruzamento"])
+    ax.bar(plot_join["Estado do cruzamento"].astype(str), plot_join["Anúncios"])
+    ax.set_title("Estado do cruzamento Airbnb–RNAL")
+    ax.set_ylabel("Número de anúncios")
+    ax.tick_params(axis="x", rotation=15)
+    graficos.append(guardar_grafico(fig, "01_estados_join.png"))
+
+    # 2. Bairros — top 15
+    top_bairros = bairros.head(15).sort_values("anuncios", ascending=True)
+    fig, ax = plt.subplots(figsize=(9, 6))
+    ax.barh(top_bairros["Bairro"].astype(str), top_bairros["anuncios"])
+    ax.set_title("Anúncios Airbnb por bairro — 15 bairros com mais anúncios")
+    ax.set_xlabel("Número de anúncios")
+    graficos.append(guardar_grafico(fig, "02_anuncios_por_bairro.png"))
+
+    # 3. Tipologia
+    fig, ax = plt.subplots(figsize=(8, 4.8))
+    ax.bar(resumo_room["Tipologia (room_type)"].astype(str), resumo_room["Anúncios"])
+    ax.set_title("Distribuição por tipologia de quarto")
+    ax.set_ylabel("Número de anúncios")
+    ax.tick_params(axis="x", rotation=15)
+    graficos.append(guardar_grafico(fig, "03_tipologias.png"))
+
+    # 4. Preços observados — eixo logarítmico para acomodar assimetria
+    valores_preco = preco.dropna()
+    fig, ax = plt.subplots(figsize=(8, 4.8))
+    if not valores_preco.empty:
+        ax.hist(valores_preco[valores_preco > 0], bins=45)
+        ax.set_xscale("log")
+    ax.set_title("Distribuição dos preços observados (escala logarítmica)")
+    ax.set_xlabel("Valor de price_num — moeda não confirmada")
+    ax.set_ylabel("Número de anúncios")
+    graficos.append(guardar_grafico(fig, "04_distribuicao_precos.png"))
+
+    # 5. Carteira observada por anfitrião
+    fig, ax = plt.subplots(figsize=(8, 4.8))
+    ax.hist(por_host["anuncios_no_dataset"], bins=35)
+    ax.set_xscale("log")
+    ax.set_title("Número de anúncios por anfitrião no dataset")
+    ax.set_xlabel("Anúncios por anfitrião (escala logarítmica)")
+    ax.set_ylabel("Número de anfitriões")
+    graficos.append(guardar_grafico(fig, "05_dimensao_anfitrioes.png"))
+
+    # -----------------------------------------------------------------
+    # 9. Verificação de integridade e atualização do relatório
+    # -----------------------------------------------------------------
+    titulo("9. Verificação da integridade")
+
+    if len(dados) != n:
+        raise AssertionError("A análise descritiva alterou o número de linhas.")
+    if not dados["id"].reset_index(drop=True).equals(ids_entrada.reset_index(drop=True)):
+        raise AssertionError("A análise descritiva alterou os IDs ou a sua ordem.")
+
+    print(f"Linhas analisadas: {n:,}")
+    print(f"Colunas lidas: {len(colunas)}")
+    print(f"Hosts distintos: {n_hosts:,}")
+    print(f"Preços observados: {int(preco.notna().sum()):,}")
+    print(f"Preços em falta: {int(preco.isna().sum()):,}")
+    print(f"Ficheiros de tabela: {len(tabelas)}")
+    print(f"Gráficos: {len(graficos)}")
+    print("Dataset 4_ready.csv alterado: não")
+
+    conteudo = f"""
+    <p><strong>Data de execução:</strong> {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</p>
+    <h3>Objetivo e universo</h3>
+    <p>Caracterizar os anúncios Airbnb de Lisboa presentes em
+    <code>4_ready.csv</code>, descrevendo a distribuição geográfica, tipologias,
+    preços, anfitriões e indicadores operacionais previamente criados.
+    A análise abrange {n:,} anúncios e {n_hosts:,} anfitriões distintos.</p>
+    <p>Esta etapa é exclusivamente descritiva: não altera o dataset, não elimina
+    anúncios, não imputa valores e não volta a executar o cruzamento com o RNAL.</p>
+
+    <h3>Visão geral</h3>
+    {tabela_html(overview)}
+
+    <h3>Estado do cruzamento Airbnb–RNAL</h3>
+    {tabela_html(resumo_join)}
+    <p>O estado <code>não encontrado</code> indica ausência de correspondência
+    automática pelo identificador utilizado na etapa 3; não constitui, por si só,
+    prova de inexistência de registo ou de ilegalidade. Os estados <code>isento</code>
+    e <code>vazio</code> são apresentados separadamente.</p>
+
+    <h3>Distribuição geográfica</h3>
+    <p>Os bairros são ordenados pelo número de anúncios. A tabela inclui também
+    o número de anfitriões distintos e a mediana de preço observado por bairro.
+    Os valores de preço em falta não entram no cálculo da mediana.</p>
+    {tabela_html(bairros.head(20))}
+    <h4>Estado do cruzamento por bairro</h4>
+    {tabela_html(join_bairro.head(20))}
+
+    <h3>Tipologias e tipos de propriedade</h3>
+    <h4>Tipologia original (room_type)</h4>
+    {tabela_html(resumo_room)}
+    <h4>Tipologia agrupada</h4>
+    {tabela_html(resumo_tipo_analise)}
+    <h4>Tipos de propriedade mais frequentes</h4>
+    {tabela_html(resumo_property.head(15))}
+
+    <h3>Distribuição dos preços</h3>
+    <p>Estatísticas calculadas apenas sobre os preços observados
+    ({int(preco.notna().sum()):,} anúncios). Não foi feita imputação, remoção
+    de outliers ou conversão monetária. A moeda não foi confirmada; por isso,
+    os valores são apresentados sem assumir euros. Os extremos permanecem
+    incluídos nas estatísticas.</p>
+    {tabela_html(resumo_preco_geral)}
+    <h4>Preços por tipologia</h4>
+    {tabela_html(resumo_preco_tipologia)}
+    <h4>Preços por bairro</h4>
+    {tabela_html(preco_bairro)}
+
+    <h3>Dimensão e concentração dos anfitriões</h3>
+    <p>A concentração é calculada a partir do número de anúncios de cada
+    <code>host_id</code> efetivamente presente neste dataset de Lisboa.
+    Não deve ser interpretada como a carteira total do anfitrião na plataforma,
+    que pode incluir anúncios fora do universo analisado.</p>
+    {tabela_html(host_concentration)}
+    <h4>Distribuição do número de anúncios por anfitrião</h4>
+    {tabela_html(host_distribution)}
+    <h4>Dez anfitriões com mais anúncios observados</h4>
+    {tabela_html(top10)}
+
+    <h3>Indicadores operacionais: hotéis e duplicados</h3>
+    {tabela_html(resumo_flags)}
+    <h4>Estados da análise de duplicados</h4>
+    {tabela_html(resumo_duplicados)}
+    <p>As flags de hotel, duplicação e anúncio real são critérios operacionais
+    previamente definidos nas etapas anteriores. Não equivalem a uma
+    classificação jurídica nem autorizam a exclusão automática de anúncios.</p>
+
+    <h3>Gráficos</h3>
+    <ul>
+      {''.join(f'<li><a href="{PASTA_RESULTADOS.name}/{html.escape(nome)}">{html.escape(nome)}</a></li>' for nome in graficos)}
+    </ul>
+    <p>Os gráficos são também guardados na pasta
+    <code>{html.escape(PASTA_RESULTADOS.name)}</code>.</p>
+
+    <h3>Ficheiros exportados</h3>
+    <ul>
+      {''.join(f'<li><code>{html.escape(nome)}</code></li>' for nome in tabelas.keys())}
+      {''.join(f'<li><code>{html.escape(nome)}</code></li>' for nome in graficos)}
+    </ul>
+
+    <h3>Limitações</h3>
+    <ul>
+      <li>A análise é descritiva e não permite inferir causalidade.</li>
+      <li>O dataset representa a recolha Airbnb usada no projeto, não necessariamente
+      o universo completo ou atual de alojamentos em Lisboa.</li>
+      <li>Os preços não têm moeda confirmada e os valores em falta foram mantidos.</li>
+      <li>As contagens de anfitriões referem-se apenas aos anúncios presentes
+      no dataset analisado.</li>
+      <li>Os estados de correspondência e as flags operacionais não constituem
+      conclusões jurídicas.</li>
+    </ul>
+    """
+
+    adicionar_secao_relatorio("05 — Análise descritiva", conteudo)
+
+    titulo("10. Etapa 5 concluída")
+    print(f"Resultados guardados em: {PASTA_RESULTADOS}")
+    print(f"Relatório atualizado: {FICHEIRO_RELATORIO}")
+    print("O ficheiro 4_ready.csv foi apenas lido; não foi modificado.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as erro:
+        print("\nERRO NA ETAPA 5 — DESCRIBE")
+        print(str(erro))
+        sys.exit(1)

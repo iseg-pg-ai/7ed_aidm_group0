@@ -1,368 +1,450 @@
-import pandas as pd
+# -*- coding: utf-8 -*-
+"""
+lisboa_2_clean.py
+
+ETAPA 2 — CLEAN
+Projeto: Airbnb Lisboa vs. Registo Nacional de Alojamento Local (RNAL)
+
+Entrada:
+    1_loaded.csv
+
+Saídas:
+    2_clean.csv
+    pipeline_report.html (secção da etapa 2 acrescentada ao relatório existente)
+
+Princípios metodológicos:
+- Não elimina qualquer anúncio.
+- Não preenche nem substitui valores em falta.
+- Não altera as colunas originais.
+- Mantém as marcas criadas na etapa 1 e verifica a sua consistência.
+- Distingue preços em falta de preços numericamente inválidos (zero/negativos).
+- As datas são novamente interpretadas como datas durante o processamento e
+  exportadas em formato ISO (YYYY-MM-DD).
+"""
+
 from pathlib import Path
+from datetime import datetime
+import html
+import os
+import sys
 
-pd.set_option("display.max_columns", None)   # mostrar todas as colunas, sem "..."
-pd.set_option("display.width", 500)          # deixar a linha ir até 250 caracteres
+import pandas as pd
 
-DATA = Path(__file__).parent / "data"
+
+# =====================================================================
+# 1. CONFIGURAÇÃO DOS CAMINHOS
+# =====================================================================
+
+PASTA = Path(
+    os.environ.get(
+        "AIRBNB_PROJECT_DIR",
+        r"C:\Users\tamar\OneDrive\Ambiente de Trabalho\Documentos\Pós Graduação AI e Machine Learning\2. AI Data Modeling\Airbnb_Lisboa_relatorio_e_apresentacao\scripts"
+    )
+)
+
+FICHEIRO_ENTRADA = PASTA / "1_loaded.csv"
+FICHEIRO_SAIDA = PASTA / "2_clean.csv"
+FICHEIRO_RELATORIO = PASTA / "pipeline_report.html"
+
+
+# =====================================================================
+# 2. FUNÇÕES GERAIS
+# =====================================================================
 
 def titulo(texto):
-    """Imprime uma linha em branco e o título de secção"""
+    """Imprime uma linha em branco e o título de secção."""
     print()
-    print(f"=== {texto} ===")
+    print(f"==={texto}===")
     print()
 
-df = pd.read_csv(DATA / "1_loaded.csv", parse_dates=["first_review", "last_review"])
-print(df.shape)
 
-# df.info()
-# --- Marcar hotéis ---
+def tabela_html(dataframe):
+    """Converte um DataFrame numa tabela HTML."""
+    if dataframe.empty:
+        return "<p><em>Sem registos para apresentar.</em></p>"
 
-titulo("Marcar hotéis")
-
-hotel_room =  df["room_type"].str.contains("Hotel", case=False)
-hotel_property = df["property_type"].str.contains("Hotel", case=False)
-
-# O mesmo anúncio pode ter a label "hotel" em mais do que uma coluna
-# Um anúncio é hotel se qualquer das duas colunas disser "hotel". 
-# A união junta os dois grupos e conta cada anúncio uma só vez.
-
-e_hotel = hotel_room | hotel_property
-print(f"Anúncios marcados como 'hotel': {e_hotel.sum()}")
-
-df["flag_hotel"] = e_hotel
-print(df["flag_hotel"].value_counts())
-
-titulo("Ocorrências dentro da coluna property_type:")
-print(df[df["flag_hotel"]]["property_type"].value_counts())
-
-print(f"Total: {df[df["flag_hotel"]]["property_type"].value_counts().sum()}")
-
-titulo("Ocorrências dentro da coluna room_type:")
-print(df[df["flag_hotel"]]["room_type"].value_counts())
-
-print(f"Total: {df[df['flag_hotel']]["room_type"].value_counts().sum()}")
-
-
-# --- Marcar duplicados ---
-
-titulo("Marcar duplicados")
-
-# Verificar se existem linhas ou id's repetidos
-print(f"Total ids duplicados: {df["id"].duplicated().sum()}")
-print(f"Total de linhas duplicadas: {df.duplicated().sum()}")
-
-# # Encontrar suspeitos
-colunas_gemeos = ["host_id", "latitude", "longitude", "name", "room_type"]
-pistas= ["license", "accommodates", "property_type", "first_review", "last_review", "id", "price_num"]
-gemeos = df.duplicated(subset=colunas_gemeos, keep=False)
-print("20 possíveis suspeitos, com respectivas colunas de interesse lado a lado:")
-print(df[gemeos].sort_values(colunas_gemeos)[colunas_gemeos + pistas].head(20))
-
-# nota para depois: comparar disparidade de preços entre gémeos
-
-# --- Tratar licenças "Exempt" ---
-# Converter para NaN
-
-titulo('Tratar licenças "Exempt"')
-
-print(f"Vazios antes: {df["license"].isna().sum()}")
-df["license_num"] = df["license"].where(df["license"] != "Exempt")
-print(f"Vazios depois: {df["license_num"].isna().sum()}")
-
-resumo = df[gemeos].groupby(colunas_gemeos).agg(
-    licencas = ("license_num", "nunique"),
-    lotacoes = ("accommodates", "nunique"),
-    com_datas = ("first_review", "count"),
-    anuncios = ("first_review", "size"),
-    inicio_mais_tarde = ("first_review", "max"),
-    fim_mais_cedo = ("last_review", "min"),
-    preco_min = ("price_num", "min"),
-    preco_max = ("price_num", "max"),
+    return dataframe.to_html(
+        index=False,
+        border=0,
+        classes="dados",
+        escape=True,
+        na_rep="—"
     )
 
-print(resumo["anuncios"].value_counts().sort_index())
 
-
-# --- Função para classificar anúncios: diferente, em dúvida ou provavelmente o mesmo ---
-
-def classificar(grupo):
-    if grupo["licencas"] > 1:
-        return "diferente"
-    elif grupo["lotacoes"] > 1:
-        return "diferente"
-    elif grupo["com_datas"] < grupo["anuncios"]:
-        return "em dúvida"
-    elif grupo["inicio_mais_tarde"] <= grupo["fim_mais_cedo"]:
-        return "provavelmente diferente"
-    else:
-        return "provavelmente o mesmo"
-
-resumo["leitura"] = resumo.apply(classificar, axis=1)
-
-titulo("Classificação dos candidatos a duplicados")
-print(resumo["leitura"].value_counts())
-
-titulo("Listar anúncios em dúvida")
-
-em_duvida = resumo["leitura"] == "em dúvida"
-print(resumo[em_duvida].head(10))
-
-# O host 681370930 tem 4 anúncios que parecem ser quartos diferentes na mesma casa.
-# Os quatro grupos partilham a licença 46273/AL
-# Licenças diferentes querem dizer casas diferentes. A mesma licença nao significa o mesmo quarto,
-# porque uma licença pode cobrir um prédio ou um B&B inteiro em que vários quartos são alugados de forma independente.
-
-# 71 grupos de suspeitos (202 anúncios)
-# 31 diferentes, 32 provavelmente diferentes, 8 em dúvida, 0 provavelmente o mesmo
-# 8 ficam em dúvida devido à ausência de datas (ex: host_id: 681370930 license: 46273/AL)
-
-# Conclusão:
-# nenhum grupo saiu 'provavelmente o mesmo', 
-# por isso não marcamos nenhum anúncio como duplicado; os 8 'em dúvida' ficam, por falta de datas
-
-
-# --- Que hotéis têm licença AL? ---
-# Encontramos alojamentos locais que se fazem rotular de hotel
-
-titulo('Que "hotéis" têm licença AL?' )
-
-tem_al = df["license"].str.contains("/AL", na=False)
-
-# O rótulo é o anfitrião que escolhe, mas a licença é que manda (RNAL).
-# Portanto: o anfitrião pode escolher "boutique hotel", mas a licença diz que é AL (iremos confirmar na fase de join)
-
-hotel_sem_al = e_hotel & ~tem_al    # não tem licença AL e é marcado como hotel
-hotel_com_al = e_hotel & tem_al     # tem licença AL, mas tem rótulo hotel
-
-print(df[hotel_com_al]["property_type"].value_counts())
-print()
-print(f"Hotel com AL: {hotel_com_al.sum()} | Hotel sem AL: {hotel_sem_al.sum()}")
-
-# de 424 anúncios marcados como hotel, 190 parecem ser AL (424 - 234 = 190)
-# Portanto, actualizamos a coluna "flag_hotel"
-
-df["flag_hotel"] = hotel_sem_al
-print(df["flag_hotel"].value_counts())
-
-
-# --- Marcar anúncios inactivos ---
-
-titulo("Marcar anúncios inactivos")
-
-flag_sem_reviews_12m = df["number_of_reviews_ltm"] == 0
-flag_fechado = df["availability_365"] == 0
-inactivo = flag_sem_reviews_12m & flag_fechado
-
-print(f"Nº anúncios sem reviews nos últimos 12 meses: {flag_sem_reviews_12m.sum()}")
-print(f"Nº anúncios sem disponibilidade nos próximos 365 dias: {flag_fechado.sum()}")
-print(f"Nº anúncios sem reviews no último ano, nem disponibilidade no próximo: {inactivo.sum()}")
-
-# Adicionar colunas novas ao dataframe
-
-df["flag_sem_reviews_12m"] = flag_sem_reviews_12m
-df["flag_fechado"] = flag_fechado
-df["flag_inactivo"] = inactivo
-
-
-# --- Resumo das marcas ---
-
-# Daqui temos que decidir que marcas retiram anúncios que não contam como Alojamento Local
-# Sugestão: flag_hotel e flag_inactivo
-# Motivo 1: um hotel tem licença noutro registo, por isso pareceria incumpridor sem o ser
-# Motivo 2: um anúncio provavelmente parado, e sem hóspedes, não está realmente no mercado
-# flag_fechado pode acidentalmente incluir anúncios muito activos, cheios o ano todo
-
-titulo("Resumo das marcas")
-
-marcas = ["flag_hotel", "flag_sem_reviews_12m", "flag_fechado", "flag_inactivo"]
-print(df[marcas].sum())
-
-
-# --- Vazios por coluna ---
-
-titulo("Vazios por coluna")
-
-vazios = df.isna().sum()
-print(vazios[vazios > 0])                    # mostra apenas as colunas com vazios
-print("Em percentagens:")
-print((df.isna().mean() * 100).round(2))     # mostra a percentagem de vazios
-
-titulo("Verificações")
-
-sem_primeira_review = df["first_review"].isna()
-comparar_primeira_ultima_reviews = (sem_primeira_review == df["last_review"].isna()).all()
-print(f"Os anúncios sem nenhuma primeira review também não têm nenhuma última review?: {comparar_primeira_ultima_reviews} (Total: {df["first_review"].isna().sum()})")
-
-comparar_numeros_reviews = (df[sem_primeira_review]["number_of_reviews_ltm"] == 0).all()
-print(f"Os anúncios sem primeira review também têm 0 reviews nos últimos 12 meses?: {comparar_numeros_reviews}")
-
-sem_rating_reviews = df["review_scores_rating"].isna()
-print(f"Vazios na coluna 'review_scores_rating': {sem_rating_reviews.sum()} ou {(sem_rating_reviews.mean()) * 100:.2f}%")
-
-vazios_coincidem = sem_primeira_review == sem_rating_reviews
-print(f"Os vazios do review_scores_rating estão exatamente nas mesmas linhas que os vazios do first_review?: {vazios_coincidem.all()}")
-
-
-# first_review / last_review / review_scores_rating: deixar vazio — 1730 anúncios (10.09%) provavelmente nunca tiveram reviews
-# (vazios nas mesmas linhas nas três colunas, e 0 reviews nos últimos 12 meses em todos)
-# review_scores_rating: preencher com a média inventava notas para casas que ninguém avaliou
-
-print()
-print('Que percentagem dos anúncios fechados não tem preço?')
-print()
-print(pd.crosstab(df["flag_fechado"], df["price_num"].isna(),
-                   rownames=["fechado"], colnames=["sem preço"]))
-print()
-print("Em percentagem:")
-print((pd.crosstab(df["flag_fechado"], df["price_num"].isna(),
-                   rownames=["fechado"], colnames=["sem preço"], normalize="index") * 100).round(1))
-# price_num: deixar vazio — 97% dos anúncios provavelmente fechados não têm preço na coluna price_num.
-# preencher inventava preços para casas que provavelmente não estão a alugar
-# limite: 583 anúncios sem preço têm dias livres; o fecho não os explica (ficam vazios na mesma)
-
-
-# --- Preços estranhos  ---
-
-titulo("Preços estranhos")
-
-q1 = df["price_num"].quantile(0.25)
-q3 = df["price_num"].quantile(0.75)
-
-iqr = q3 - q1
-baixo = q1 - 1.5 * iqr
-alto = q3 + 1.5 * iqr
-
-print("Calcular quartis:")
-print(f"q1: {q1}, q3: {q3}, iqr: {iqr}, baixo: {baixo}, alto: {alto}")
-print()
-
-df["flag_preco"] = (df["price_num"] < baixo) | (df["price_num"] > alto)
-caro = df["price_num"] > 1000
-
-print(f"Total preços estranhos encontrados: {df["flag_preco"].sum()}")
-print(f"Total preços estranhos encontrados acima de 1000: {df["flag_preco"][caro].sum()}")
-
-
-comparar = ["name", "host_id", "id", "room_type", "accommodates", "availability_365",
-             "number_of_reviews_ltm", "price_num"]
-print(df[df["flag_preco"]].sort_values("price_num", ascending=False)[comparar].head(20))
-
-# exemplo verificado no site (7 dez): id 7750915, 2396.80 em set. com mínimo de 15 noites e 0 noites ocupadas;
-# em dez. aceita 5 noites por ~100€/noite -> o preço de setembro era provavelmente um bloqueio temporário
-
-# 19 dos 20 anúncios mais caros pertencem ao mesmo host, a Easyshare (id: 681544290). Vamos removê-lo do próximo print.
-
-
-remover_host = df["host_id"] != 681544290
-mascara = caro & remover_host
-df["preco_por_pessoa"] = (df["price_num"] / df["accommodates"]).round(2)
-df["bloqueio"] = caro & (df["preco_por_pessoa"] > 200)
-sem_bloqueio = ~df["bloqueio"]
-
-print()
-print("Resultados sem o host Easyshare (id: 681544290):")
-print(f"Total preços estranhos encontrados acima de 1000: {mascara.sum()}")
-print(df[mascara].sort_values("price_num", ascending=False)[comparar + ["preco_por_pessoa", "bloqueio"]].head(20))
-
-print(f"Bloqueios prováveis da Easyshare: {(df["bloqueio"] & ~remover_host).sum()}")
-print(f"Bloqueios prováveis no total: {df["bloqueio"].sum()}")
-
-titulo("Média, Mediana com e sem bloqueios")
-
-print(f"Média com todas as linhas do dataset: {df["price_num"].mean().round(2)}")
-print(f"Mediana com todas as linhas do dataset: {df["price_num"].median().round(2)}")
-print(f"Média sem bloqueios: {df["price_num"][sem_bloqueio].mean().round(2)}")
-print(f"Mediana sem bloqueios: {df["price_num"][sem_bloqueio].median().round(2)}")
-
-# criar uma nova coluna price_estat para conter apenas os preços sem contar com os bloqueios
-df["price_estat"] = df["price_num"].mask(df["bloqueio"])
-
-print(f"Número de preços com os bloqueios: {df["price_num"].count()}")
-print(f"Número de preços sem os bloqueios: {df["price_estat"].count()}")
-print(f"Média calculada na coluna price_estat (preço sem os bloqueios): {df["price_estat"].mean().round(2)}")
-
-
-# O valor elevado dos bloqueios arrasta a média para ~+17 euros. 
-# A mediana pouco é afectada porque ela é um lugar na ordem ascendente de preços. Remover os bloqueios praticamente não altera esse lugar.
-
-
-# --- Análise provisória de resultados  ---
-
-# Análise dos resultados sem o host Easyshare
-# V = casa grande verdadeira; B = bloqueio provável
-# A regra utilizada é: um preço elevado para um AL com poucas pessoas provavelmente trata-se um bloqueio
-# B = preço acima de 1000 e preco_por_pessoa > 200 (o V mais alto é 199,44; nas 88 casas não há nenhuma entre 199,44 e 250,31)
-
-# Nota: 
-# A regra só olha para o preço por pessoa, não para as reviews. 
-# Abaixo dos 200 há várias casas para 6 pessoas, com 0 reviews, a cerca de 1 000 € (por exemplo "Lisbon10 D2", 1 004 €), e a regra chama-lhes V
-
-# 1279063956698450213 Sunny T1 In The Heart of Santos --> B
-# 18621288 Amazing Mezzanine House with Garden - City Centre --> B
-# 1267379499676043273 Pink Palace - 16 bedrooms for large groups --> V 
-# 7750915 Beautiful studio in a neighborhood --> B
-# 20168407 Lisbon Soul: Spacious 2Br Flat Baixa Chiado --> B
-# 48219110 Quiet location charming outdoor space 8 people  --> em dúvida: B, mas V também é provável
-# 17444250 Heart Lisbon-Walk to Everything! Baixa Chiado --> B
-# 913020201051565960 local privilegiado --> B
-# 2979011 Lisbon, Champions League Final --> B
-# 13663995 Big unit for groups (21Rooms&21Bathrooms) --> V
-# 19990800 Whole building S.XIX 26rooms&26bathrooms --> V mas é o mesmo host da linha anterior e pode ser um possível duplicado do anúncio anterior
-# 1161415613483800877 Studio Apartment 1.4  --> B
-# 1531046166068142141, 1531050035177948118 e 1531041350292459643 Quarto duplo standard no centro de Lisboa --> B e provavelmente duplicados 
-# 13388392 Mouraria Apartments #3D --> B
-# 4652586 LUXURIOUS ALFAMA RIVERVIEW --> em dúvida: a regra diz V
-# 935295231497993973 Rare Find! 4 Fully-Furnished Units at Altis Prime --> V? (anúncio indisponível)
-# 893341461644153485 Lisbon HOUSE - World Youth Day 2023 (28/7 - 6/8) --> B
-# 13478600 Alfama Sunrise --> B
-
-# Preço mais alto por pessoa num V: 1267379499676043273 Pink Palace  (199.44)
-# Preço mais alto por pessoa num B: 1279063956698450213 Sunny T1 In The Heart of Santos  (3200.00)
-
-
-# --- Preço e desvio padrão  ---
-
-titulo("Desvio padrão")
-
-price_num_media = df["price_num"].mean()
-price_num_dp = df["price_num"].std()
-limite_price_num = price_num_media + (3 * price_num_dp)
-
-print(f"Média do price_num: {price_num_media.round(2)}")
-print(f"Desvio Padrão do price_num: {price_num_dp.round(2)}")
-print(f"Limite price_num: {limite_price_num.round(2)}")
-
-df["flag_preco_limite"] = df["price_num"] > limite_price_num
-flag_price = df["flag_preco_limite"]
-print(df[flag_price].sort_values("price_num", ascending=True)[comparar + ["flag_preco_limite"]].head(40))
-
-titulo("Comparar flags de preço e limite: boxplot vs desvio padrão" )
-
-print(pd.crosstab(df["flag_preco"], df["flag_preco_limite"], rownames=["boxplot"], colnames=["desvio padrão"]))
-print()
-print((pd.crosstab(df["flag_preco"], df["flag_preco_limite"],rownames=["boxplot"], colnames=["desvio padrão"],
-                    normalize="index") * 100).round(2))
-
-# o desvio padrão é útil para curvas aproximadamente normais, mas os outliers empurram a média para cima, e o limite também
-# o boxplot é preferível aqui, com um limite de 362,5 euros, enquanto o devio padrão define um limite maior (1292.88)
-
-titulo("Comparar bloqueios e limite desvio padrão")
-
-print(pd.crosstab(df["bloqueio"], df["flag_preco_limite"], rownames=["bloqueio"], colnames=["desvio padrão"]))
-print()
-print((pd.crosstab(df["bloqueio"], df["flag_preco_limite"], rownames=["bloqueio"], colnames=["desvio padrão"],
-                    normalize="index") * 100).round(2))
-
-# A regra do desvio-padrão só olha para o preço, e mistura as casas grandes verdadeiras com os bloqueios.
-# Exemplos: Pink Palace (16 pessoas), 3 191 € → V ou Whole building, 26 quartos → V
-# São casas verdadeiramente grandes, que excedem o limite de 1292,88 euros, mas não são consideradas bloqueios.
-
-
-# --- Gravar nova tabela em ficheiro csv ---
-
-titulo("Gravar nova tabela em ficheiro csv")
-
-print(f"Tabela a gravar: {df.shape}")
-df.to_csv(DATA / "2_clean.csv", index=False)
-
+def adicionar_secao_relatorio(titulo_secao, conteudo_html):
+    """Acrescenta a etapa 2 ao relatório da etapa 1 sem o substituir."""
+    if not FICHEIRO_RELATORIO.exists():
+        raise FileNotFoundError(
+            f"Não foi encontrado {FICHEIRO_RELATORIO.name}.\n"
+            "Executa primeiro lisboa_1_load.py para criar o relatório "
+            "e preservar o histórico do pipeline."
+        )
+
+    texto = FICHEIRO_RELATORIO.read_text(encoding="utf-8")
+    marcador = "</body>"
+
+    if marcador not in texto:
+        raise ValueError(
+            "O relatório HTML existente não contém o fecho </body>. "
+            "Não foi alterado para evitar danificar o histórico."
+        )
+
+    secao = (
+        f"\n<section><h2>{html.escape(titulo_secao)}</h2>"
+        f"{conteudo_html}</section>\n"
+    )
+
+    texto = texto.replace(marcador, secao + marcador, 1)
+    FICHEIRO_RELATORIO.write_text(texto, encoding="utf-8")
+
+
+def valores_em_falta(serie):
+    """Conta NA e strings vazias/brancas como valores em falta."""
+    if pd.api.types.is_object_dtype(serie) or pd.api.types.is_string_dtype(serie):
+        texto = serie.astype("string").str.strip()
+        return serie.isna() | texto.eq("").fillna(False)
+    return serie.isna()
+
+
+def verificar_colunas(df, colunas_obrigatorias):
+    """Interrompe a execução se faltar alguma coluna necessária."""
+    em_falta = [col for col in colunas_obrigatorias if col not in df.columns]
+    if em_falta:
+        raise KeyError(
+            "O ficheiro 1_loaded.csv não contém todas as colunas necessárias: "
+            + ", ".join(em_falta)
+        )
+
+
+def verificar_flag_existente(df, nome, esperado):
+    """Compara uma marca da etapa 1 com a regra documentada, sem a sobrescrever."""
+    existente = df[nome]
+    if existente.isna().any():
+        raise ValueError(f"A coluna {nome} contém valores em falta inesperados.")
+
+    # O pandas lê os booleanos True/False do CSV como bool.
+    existente_bool = existente.astype(bool)
+    esperado_bool = esperado.fillna(False).astype(bool)
+    divergencias = int((existente_bool != esperado_bool).sum())
+
+    if divergencias:
+        raise ValueError(
+            f"A marca {nome} diverge da regra esperada em {divergencias:,} "
+            "registos. A execução foi interrompida para não alterar "
+            "silenciosamente decisões da etapa 1."
+        )
+
+    return divergencias
+
+
+# =====================================================================
+# 3. EXECUÇÃO DO PIPELINE — ETAPA 2
+# =====================================================================
+
+def main():
+
+    titulo("1. Leitura de 1_loaded.csv")
+
+    if not FICHEIRO_ENTRADA.exists():
+        raise FileNotFoundError(
+            f"Não foi encontrado o ficheiro de entrada:\n{FICHEIRO_ENTRADA}\n\n"
+            "Executa primeiro lisboa_1_load.py."
+        )
+
+    # As datas são novamente interpretadas nesta etapa, conforme definido
+    # para o pipeline. A exportação volta a guardá-las como YYYY-MM-DD.
+    df = pd.read_csv(
+        FICHEIRO_ENTRADA,
+        encoding="utf-8-sig",
+        low_memory=False,
+        parse_dates=["first_review", "last_review"]
+    )
+
+    linhas_entrada = len(df)
+    colunas_entrada = len(df.columns)
+
+    print(f"Ficheiro: {FICHEIRO_ENTRADA.name}")
+    print(f"Registos à entrada: {linhas_entrada:,}")
+    print(f"Colunas à entrada: {colunas_entrada}")
+
+    obrigatorias = [
+        "id", "price", "price_num", "license", "first_review",
+        "last_review", "bedrooms", "flag_preco", "flag_caro",
+        "flag_anuncio_real", "neighbourhood_group_cleansed"
+    ]
+    verificar_colunas(df, obrigatorias)
+
+    if df["id"].duplicated().any():
+        n_duplicados_id = int(df["id"].duplicated(keep=False).sum())
+        raise ValueError(
+            f"Foram encontrados {n_duplicados_id:,} registos com IDs repetidos. "
+            "A etapa 2 foi interrompida para investigar a integridade da entrada."
+        )
+
+    if not df["neighbourhood_group_cleansed"].astype("string").str.strip().str.casefold().eq("lisboa").all():
+        raise ValueError(
+            "Foram encontrados registos fora do concelho de Lisboa em 1_loaded.csv."
+        )
+
+    # Preservar a fotografia das colunas existentes antes de criar novas marcas.
+    colunas_originais = df.columns.tolist()
+    ids_originais = df["id"].copy()
+    n_antes = len(df)
+
+    # -----------------------------------------------------------------
+    # 3.1 Verificação das marcas de preço já criadas na etapa 1
+    # -----------------------------------------------------------------
+
+    titulo("2. Verificação das marcas de preço da etapa 1")
+
+    precos = pd.to_numeric(df["price_num"], errors="coerce")
+    precos_validos = precos.dropna()
+
+    if precos_validos.empty:
+        raise ValueError("Não existem preços numéricos para calcular os limites IQR.")
+
+    q1 = float(precos_validos.quantile(0.25))
+    q3 = float(precos_validos.quantile(0.75))
+    iqr = q3 - q1
+    limite_inferior = q1 - 1.5 * iqr
+    limite_superior = q3 + 1.5 * iqr
+
+    esperado_iqr = precos.notna() & (
+        (precos < limite_inferior) | (precos > limite_superior)
+    )
+    esperado_caro = precos.notna() & precos.gt(1000)
+
+    verificar_flag_existente(df, "flag_preco", esperado_iqr)
+    verificar_flag_existente(df, "flag_caro", esperado_caro)
+
+    n_preco_iqr = int(df["flag_preco"].astype(bool).sum())
+    n_preco_caro = int(df["flag_caro"].astype(bool).sum())
+
+    print(f"Q1: {q1:.2f} €")
+    print(f"Q3: {q3:.2f} €")
+    print(f"IQR: {iqr:.2f} €")
+    print(f"Limite inferior: {limite_inferior:.2f} €")
+    print(f"Limite superior: {limite_superior:.2f} €")
+    print(f"Preços sinalizados pelo IQR: {n_preco_iqr:,}")
+    print(f"Preços superiores a 1 000 €: {n_preco_caro:,}")
+    print("As marcas da etapa 1 foram verificadas e mantidas sem alteração.")
+
+    # -----------------------------------------------------------------
+    # 3.2 Distinguir preços em falta de preços inválidos
+    # -----------------------------------------------------------------
+
+    titulo("3. Identificação de preços em falta ou inválidos")
+
+    df["flag_preco_em_falta"] = valores_em_falta(df["price"]) | precos.isna()
+    df["flag_preco_invalido"] = precos.notna() & precos.le(0)
+
+    n_preco_em_falta = int(df["flag_preco_em_falta"].sum())
+    n_preco_invalido = int(df["flag_preco_invalido"].sum())
+
+    print(f"Preços em falta: {n_preco_em_falta:,}")
+    print(f"Preços iguais a zero ou negativos: {n_preco_invalido:,}")
+
+    # -----------------------------------------------------------------
+    # 3.3 Identificação de outros valores em falta
+    # -----------------------------------------------------------------
+
+    titulo("4. Identificação de outros valores em falta")
+
+    colunas_a_verificar = {
+        "license": "flag_licenca_em_falta",
+        "first_review": "flag_first_review_em_falta",
+        "last_review": "flag_last_review_em_falta",
+        "bedrooms": "flag_bedrooms_em_falta"
+    }
+
+    resumo_faltas = []
+
+    for coluna, nome_flag in colunas_a_verificar.items():
+        df[nome_flag] = valores_em_falta(df[coluna])
+        quantidade = int(df[nome_flag].sum())
+        percentagem = (quantidade / linhas_entrada * 100) if linhas_entrada else 0
+
+        resumo_faltas.append({
+            "Variável original": coluna,
+            "Marca criada": nome_flag,
+            "Valores em falta": quantidade,
+            "Percentagem (%)": round(percentagem, 2)
+        })
+
+        print(f"{coluna}: {quantidade:,} valores em falta ({percentagem:.2f}%)")
+
+    # Marca agregada: pelo menos um dos campos analisados está em falta.
+    flags_falta = [
+        "flag_preco_em_falta",
+        *colunas_a_verificar.values()
+    ]
+    df["flag_dados_em_falta"] = df[flags_falta].any(axis=1)
+    n_com_faltas = int(df["flag_dados_em_falta"].sum())
+
+    # -----------------------------------------------------------------
+    # 3.4 Resumo das marcas existentes e integridade da classificação
+    # -----------------------------------------------------------------
+
+    titulo("5. Revisão das marcas de qualidade e anúncio real")
+
+    flags_etapa1 = [
+        "flag_preco", "flag_caro", "flag_parado", "flag_parado_forte",
+        "flag_parado_moderado", "flag_hotel_keyword", "is_hotel",
+        "flag_grupo_duplicado", "flag_duplicado_provavel",
+        "flag_duplicado_incerto", "flag_anuncio_real"
+    ]
+    verificar_colunas(df, flags_etapa1)
+
+    resumo_flags = []
+    for coluna in flags_etapa1:
+        quantidade = int(df[coluna].fillna(False).astype(bool).sum())
+        resumo_flags.append({
+            "Marca": coluna,
+            "Registos sinalizados": quantidade,
+            "Percentagem (%)": round(quantidade / linhas_entrada * 100, 2)
+        })
+        print(f"{coluna}: {quantidade:,}")
+
+    # A classificação preliminar é herdada da etapa 1. Nesta etapa não se
+    # redefine nem se elimina qualquer anúncio com base nessa classificação.
+    n_candidatos = int(df["flag_anuncio_real"].astype(bool).sum())
+    n_nao_candidatos = linhas_entrada - n_candidatos
+
+    # -----------------------------------------------------------------
+    # 3.5 Verificação final e exportação
+    # -----------------------------------------------------------------
+
+    titulo("6. Verificação final e exportação")
+
+    novas_colunas = [col for col in df.columns if col not in colunas_originais]
+    if len(df) != n_antes:
+        raise AssertionError("O número de registos foi alterado durante a etapa 2.")
+    if not df["id"].equals(ids_originais):
+        raise AssertionError("A sequência de IDs foi alterada durante a etapa 2.")
+    if df["id"].duplicated().any():
+        raise AssertionError("Foram introduzidos IDs duplicados.")
+
+    # Verifica que nenhuma coluna preexistente foi removida ou reordenada.
+    if df.columns[:len(colunas_originais)].tolist() != colunas_originais:
+        raise AssertionError("A ordem das colunas de entrada foi alterada.")
+
+    df.to_csv(
+        FICHEIRO_SAIDA,
+        index=False,
+        encoding="utf-8-sig",
+        date_format="%Y-%m-%d"
+    )
+
+    print(f"Registos à entrada: {n_antes:,}")
+    print(f"Registos à saída: {len(df):,}")
+    print(f"Novas colunas: {len(novas_colunas)}")
+    print(f"Ficheiro criado: {FICHEIRO_SAIDA}")
+    print("Nenhuma linha foi eliminada.")
+    print("Nenhum valor em falta foi preenchido.")
+
+    # -----------------------------------------------------------------
+    # 3.6 Atualizar o relatório HTML do pipeline
+    # -----------------------------------------------------------------
+
+    titulo("7. Atualização do relatório HTML")
+
+    tabela_faltas = pd.DataFrame(resumo_faltas)
+    tabela_flags = pd.DataFrame(resumo_flags)
+
+    resumo_execucao = pd.DataFrame([
+        {"Indicador": "Registos à entrada", "Valor": f"{n_antes:,}"},
+        {"Indicador": "Registos à saída", "Valor": f"{len(df):,}"},
+        {"Indicador": "Linhas eliminadas", "Valor": "0"},
+        {"Indicador": "Preços em falta", "Valor": f"{n_preco_em_falta:,}"},
+        {"Indicador": "Preços iguais a zero ou negativos", "Valor": f"{n_preco_invalido:,}"},
+        {"Indicador": "Preços sinalizados pelo IQR", "Valor": f"{n_preco_iqr:,}"},
+        {"Indicador": "Preços superiores a 1 000 €", "Valor": f"{n_preco_caro:,}"},
+        {"Indicador": "Anúncios classificados preliminarmente como reais", "Valor": f"{n_candidatos:,}"},
+        {"Indicador": "Anúncios não classificados preliminarmente como reais", "Valor": f"{n_nao_candidatos:,}"},
+        {"Indicador": "Registos com pelo menos um dos campos analisados em falta", "Valor": f"{n_com_faltas:,}"}
+    ])
+
+    conteudo = f"""
+    <p><strong>Data de execução:</strong> {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</p>
+
+    <h3>Objetivo e princípios da etapa</h3>
+    <p>Esta etapa identifica problemas de qualidade e valores em falta, sem
+    eliminar anúncios e sem imputar, substituir ou corrigir valores originais.
+    As marcas são variáveis de apoio à análise; não constituem critérios de
+    exclusão automática.</p>
+
+    <h3>Resumo da execução</h3>
+    {tabela_html(resumo_execucao)}
+
+    <h3>Preços: critérios e interpretação</h3>
+    <p><code>flag_preco</code> identifica preços fora dos limites de 1,5 × IQR.
+    Os limites foram calculados a partir dos preços numéricos disponíveis:</p>
+    <ul>
+      <li>Q1: <strong>{q1:.2f} €</strong></li>
+      <li>Q3: <strong>{q3:.2f} €</strong></li>
+      <li>IQR: <strong>{iqr:.2f} €</strong></li>
+      <li>Limite inferior: <strong>{limite_inferior:.2f} €</strong></li>
+      <li>Limite superior: <strong>{limite_superior:.2f} €</strong></li>
+    </ul>
+    <p><code>flag_caro</code> identifica preços superiores a 1 000 €.
+    <code>flag_preco_invalido</code> identifica valores numéricos iguais a zero
+    ou negativos. Os preços em falta são assinalados separadamente por
+    <code>flag_preco_em_falta</code>, porque a ausência de um valor não é um
+    preço numérico inválido.</p>
+    <p>As marcas <code>flag_preco</code> e <code>flag_caro</code> já tinham sido
+    criadas na etapa 1. Foram recalculadas apenas para verificação; os valores
+    existentes foram mantidos e a execução seria interrompida se houvesse
+    divergências.</p>
+
+    <h3>Valores em falta</h3>
+    <p>Não foi feita qualquer imputação. Cada campo foi mantido como estava
+    no ficheiro de entrada e foi criada uma marca própria para permitir
+    análises posteriores.</p>
+    {tabela_html(tabela_faltas)}
+
+    <h3>Marcas herdadas da etapa 1</h3>
+    <p>A classificação preliminar de anúncio real e as marcas de hotel,
+    anúncio parado e duplicados foram preservadas. A marca <code>flag_parado</code>
+    corresponde ao indício forte; <code>flag_parado_moderado</code> identifica
+    o cenário de disponibilidade positiva. A exclusão analítica será aplicada
+    apenas na etapa 4, mantendo aqui todos os registos.</p>
+    {tabela_html(tabela_flags)}
+
+    <h3>Novas colunas criadas na etapa 2</h3>
+    {tabela_html(pd.DataFrame([
+        {"Coluna": "flag_preco_em_falta", "Definição": "Preço original em falta ou sem conversão numérica."},
+        {"Coluna": "flag_preco_invalido", "Definição": "Preço numérico igual a zero ou negativo."},
+        {"Coluna": "flag_licenca_em_falta", "Definição": "Campo license vazio ou em falta."},
+        {"Coluna": "flag_first_review_em_falta", "Definição": "Campo first_review vazio ou em falta."},
+        {"Coluna": "flag_last_review_em_falta", "Definição": "Campo last_review vazio ou em falta."},
+        {"Coluna": "flag_bedrooms_em_falta", "Definição": "Campo bedrooms vazio ou em falta."},
+        {"Coluna": "flag_dados_em_falta", "Definição": "Pelo menos um dos campos analisados está em falta."}
+    ]) )}
+
+    <h3>Integridade dos dados</h3>
+    <div class="ok">
+      Foram preservados os <strong>{len(df):,} registos</strong> e a sequência
+      original de IDs. Não foram eliminadas linhas, não foram preenchidos
+      valores em falta e todas as colunas da entrada foram mantidas.
+    </div>
+    <p><strong>Ficheiro de saída:</strong> {html.escape(FICHEIRO_SAIDA.name)}</p>
+    <p><strong>Novas colunas:</strong> {len(novas_colunas)} —
+    {html.escape(', '.join(novas_colunas))}</p>
+    """
+
+    adicionar_secao_relatorio(
+        "02 — Clean: qualidade dos dados e valores em falta",
+        conteudo
+    )
+
+    print(f"Relatório atualizado: {FICHEIRO_RELATORIO}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as erro:
+        print("\nERRO NA ETAPA 2")
+        print(str(erro))
+        sys.exit(1)

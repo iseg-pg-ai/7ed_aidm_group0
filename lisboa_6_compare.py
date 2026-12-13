@@ -1,609 +1,705 @@
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
+# -*- coding: utf-8 -*-
+"""
+lisboa_6_compare.py
+
+ETAPA 6 — ANÁLISE COMPARATIVA
+Projeto: Airbnb Lisboa vs. Registo Nacional de Alojamento Local (RNAL)
+
+Entrada:
+    4_ready.csv
+
+Saídas:
+    resultados_lisboa_6/*.csv
+    resultados_lisboa_6/*.png
+    pipeline_report.html (secção da etapa 6 acrescentada/atualizada)
+
+Princípios metodológicos:
+- Esta etapa é exclusivamente analítica e não altera 4_ready.csv.
+- Não elimina, imputa ou corrige registos.
+- Não repete o cruzamento Airbnb–RNAL.
+- A diferença de capacidade é accommodates - rnal_NrUtentes.
+- A diferença temporal é first_review - DataRegisto, em dias.
+- first_review não representa necessariamente a data de publicação do anúncio
+  nem a primeira estadia; diferenças temporais são sinais para investigação,
+  não provas de irregularidade.
+- As comparações são descritivas; não são aplicados testes de hipótese nem
+  testes de associação inferencial.
+- A análise por registo RNAL distinto complementa, sem substituir, a unidade
+  principal de análise por anúncio.
+- Não são removidos outliers. Eventuais limites usados nos gráficos servem
+  apenas para melhorar a legibilidade e são identificados nas legendas.
+"""
+
 from pathlib import Path
-from scipy.stats import chi2_contingency
+from datetime import datetime
+import hashlib
+import html
+import os
+import sys
+import warnings
 
-# pd.set_option("display.max_columns", None)   # mostrar todas as colunas, sem "..."
-# pd.set_option("display.width", 500)          # deixar a linha ir até 250 caracteres
+import numpy as np
+import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
-DATA = Path(__file__).parent / "data"
+# =====================================================================
+# 1. CONFIGURAÇÃO
+# =====================================================================
 
-# Fase 6, Compare: pôr duas colunas uma contra a outra.
-# A pergunta principal: a faixa do anfitrião (quantos anúncios tem) contra "o número de licença
-# do anúncio corresponde a uma casa registada em Lisboa?" (a coluna em_lisboa, True/False).
-# Este script só lê a tabela final: não grava nenhum CSV, só imprime números e grava imagens.
+PASTA = Path(
+    os.environ.get(
+        "AIRBNB_PROJECT_DIR",
+        r"C:\Users\tamar\OneDrive\Ambiente de Trabalho\Documentos\Pós Graduação AI e Machine Learning\2. AI Data Modeling\Airbnb_Lisboa_relatorio_e_apresentacao\scripts"
+    )
+)
+FICHEIRO_ENTRADA = PASTA / "4_ready.csv"
+FICHEIRO_RELATORIO = PASTA / "pipeline_report.html"
+PASTA_RESULTADOS = PASTA / "resultados_lisboa_6"
 
-# Ler a tabela final com os mesmos tipos do Transform (17 153 linhas × 47 colunas)
-dj = pd.read_csv(DATA / "4_ready.csv", parse_dates=["first_review", "last_review"], dtype={"numero": "Int64", "NrRNAL": "Int64", "NrUtentes": "Int64"})
-print(dj.shape)
+MARCADOR_INICIO = "<!-- BEGIN ETAPA 6 COMPARE -->"
+MARCADOR_FIM = "<!-- END ETAPA 6 COMPARE -->"
+
+ESTADOS_JOIN = ["no registo", "não encontrado", "isento", "vazio"]
+
+
+# =====================================================================
+# 2. FUNÇÕES AUXILIARES
+# =====================================================================
 
 def titulo(texto):
-    """Imprime uma linha em branco e o título de secção"""
+    """Imprime uma linha em branco e o título de secção."""
     print()
-    print(f"=== {texto} ===")
+    print(f"==={texto}===")
     print()
 
-titulo("Os anfitriões, por faixas (nº anúncios por host)")
-# O CSV não guarda a ordem das faixas, por isso voltam a criar-se aqui.
-# Cortar host_n em 4 faixas. right=False: cada faixa inclui o número da esquerda, não o da direita
-# [1, 2) → "1" | [2, 6) → "2 a 5" | [6, 21) → "6 a 20" | [21, ∞) → "mais de 20"
-corte = pd.cut(dj["host_n"],
-                         bins = [1, 2, 6, 21, np.inf],
-                         labels = ["1", "2 a 5", "6 a 20", "mais de 20"],
-                         right=False)
-
-# Cada anúncio recebe a faixa do seu anfitrião
-dj["host_band"] = corte
-
-# Nº de anúncios em cada faixa (sort=False mantém a ordem das faixas, em vez de ordenar pela contagem)
-print(dj["host_band"].value_counts(sort=False))
-
-# Contar os verdadeiros e falsos da coluna 'em_lisboa': 9 969 True (encontrados) e 7 184 False.
-# São os totais com que a tabela cruzada tem de bater. dropna=False mostraria os vazios, se houvesse
-titulo("Contar os verdadeiros e falsos da coluna 'em_lisboa'")
-print(dj["em_lisboa"].value_counts(dropna=False))
-
-# --- Tabela cruzada: host x em_lisboa ---
-titulo("Tabela cruzada: host_band x em_lisboa")
-
-# Tabela cruzada: as faixas nas linhas, encontrado (True) ou não (False) nas colunas.
-# Cada célula conta os anúncios que têm as duas coisas ao mesmo tempo.
-# Sem margins=True: os totais estragariam a soma por faixa e a conta do V de Cramér
-
-contagens = pd.crosstab(dj["host_band"], dj["em_lisboa"], rownames=["banda de host"], colnames=["está em lisboa?"])
-print(contagens)
-print()
-
-# A mesma tabela em percentagens por linha (normalize="index"): cada faixa soma 100 %.
-# Responde a: de cada 100 anúncios desta faixa, quantos foram encontrados?
-# Com os nossos dados: 49,86 / 59,41 / 63,64 / 56,96 % de encontrados
-percentagens = (pd.crosstab(dj["host_band"], dj["em_lisboa"], rownames=["banda de host"], colnames=["está em lisboa?"],
-                  normalize="index") * 100).round(2)
-print("Tabela normalizada (%):")
-print(percentagens)
-
-# --- Gráfico principal: % de encontrados por faixa ---
-
-# % de encontrados (a coluna True) e nº de anúncios de cada faixa
-encontrados = percentagens[True]
-n_faixa = contagens.sum(axis=1)
-
-# Uma só janela para os gráficos todos, dividida em painéis com nome (como no lisboa_5).
-# Cada nome repetido ocupa mais espaço: "faixas" fica com 2 partes da largura e "zonas" com 4.
-# Em baixo, dois painéis com metade da largura cada: "votos" e "estados"
-fig, eixos = plt.subplot_mosaic([["faixas"] * 2 + ["zonas"] * 4,
-                                 ["votos"] * 3 + ["estados"] * 3],
-                                figsize=(16, 10))
-
-# Painel "faixas": uma barra por faixa, com a % de encontrados e o nº de anúncios (n) por cima
-ax = eixos["faixas"]
-barras = ax.bar(encontrados.index, encontrados.values)
-ax.bar_label(barras, labels=[f"{p:.1f} %\nn = {n}" for p, n in zip(encontrados.values, n_faixa.values)])
-ax.set_title("Anúncios com licença encontrada no registo de Lisboa,\npor nº de anúncios do anfitrião")
-ax.set_xlabel("Nº de anúncios do anfitrião")
-ax.set_ylabel("% de anúncios encontrados")
-ax.set_ylim(0, 100)     # o eixo vai de 0 a 100, para as diferenças não parecerem maiores do que são
-
-# --- A força da ligação (V de Cramér) ---
-
-titulo("A força da ligação (V de Cramér)")
-
-# O gráfico mostra que as faixas são diferentes; o V diz se a ligação é forte ou fraca (de 0 a 1).
-# A função devolve 4 coisas, por esta ordem:
-#   qui2      = o qui-quadrado: quanto a tabela real se afasta da esperada (0 se fossem iguais)
-#   p         = o valor-p do teste (vai para o anexo)
-#   graus     = os graus de liberdade (3)
-#   esperadas = a tabela que haveria se a faixa não tivesse ligação nenhuma com "encontrado":
-#               todas as faixas com os 58,1 % do total
-# correction=False: sem correção, para o V sair como na fórmula da aula 6
-qui2, p, graus, esperadas = chi2_contingency(contagens, correction=False)
-
-# V = raiz de (qui2 ÷ (n × (o menor entre nº de linhas e nº de colunas, menos 1)))
-# n = 17 153 anúncios | a tabela é 4 × 2, por isso o menor é 2, e 2 − 1 = 1
-n = contagens.values.sum()
-menor = min(contagens.shape) - 1
-print(menor)
-v = np.sqrt(qui2 / (n * menor))
-
-# Com os nossos dados: V = 0,10 (ligação fraca), qui-quadrado = 173,57.
-# A contagem esperada mais pequena é 1 536,23: o qui-quadrado só serve se todas forem 5 ou mais
-
-print(f"v: {v:.2f}")
-print(f"esperadas: {esperadas.min():.2f}")
-print(f"qui: {qui2:.2f}")
-
-# O valor-p: a probabilidade de ver uma tabela tão afastada da esperada se a faixa não tivesse
-# ligação nenhuma com "encontrado". Sai minúsculo (2,16 × 10⁻³⁷), por isso imprime-se em
-# formato científico (:.2e); com :.2f apareceria 0.00.
-# Com 17 153 anúncios, quase qualquer diferença dá um p minúsculo: o p diz que a ligação existe,
-# o V (0,10) diz que é fraca. Vai para o anexo, só como indicação, porque os anúncios do mesmo
-# anfitrião não são independentes uns dos outros (o teste supõe que são).
-print(f"p: {p:.2e}")
-# Graus de liberdade = (linhas − 1) × (colunas − 1) = (4 − 1) × (2 − 1) = 3
-print(f"graus: {graus}")
-
-
-# --- Porque é que a última barra desce (a nota por baixo do gráfico principal) ---
-
-# A máscara escolhe as linhas da faixa "mais de 20": 3 815 anúncios, de 74 anfitriões
-large_host = dj["host_band"] == "mais de 20" 
-anuncios_mais_de_20 = dj[large_host]
-
-# Uma linha por anfitrião dessa faixa: quantos anúncios tem e quantos foram encontrados
-# (somar uma coluna de True/False conta os True)
-tabela = anuncios_mais_de_20.groupby("host_id").agg(
-    n_anuncios = ("id", "count"),
-    n_encontrados = ("em_lisboa", "sum"))
-
-print()
-# Os 6 anfitriões com mais anúncios. O 4.º e o 5.º (201 e 171 anúncios) têm 0 encontrados
-print(f"Anúncios de hosts na faixa dos 20+, e respectivos anúncios encontrados no registo:")
-print(tabela.sort_values("n_anuncios", ascending=False).head(6))
-print()
-
-# Os dois anfitriões com mais de 100 anúncios e nenhum encontrado no registo ("baleias")
-baleias = anuncios_mais_de_20["host_id"].isin([419162816, 683922126])
-
-# A faixa "mais de 20" sem os anúncios desses dois (~ quer dizer "não")
-sem_baleias = anuncios_mais_de_20[~baleias]
-
-# Sem eles sobram 3 443 anúncios, com 2 173 encontrados: 63,1 %, ao nível da faixa "6 a 20".
-# A descida da última barra (57,0 %) vem destes dois anfitriões, não dos grandes operadores em geral
-print("Faixa 'mais de 20' sem as duas baleias:")
-print(f"Anúncios que sobram: {len(sem_baleias)}")
-print(f"Encontrados no registo: {sem_baleias['em_lisboa'].sum()}")
-print(f"Percentagem de encontrados: {sem_baleias['em_lisboa'].mean() * 100:.1f} %")
-
-# --- A coluna "zona" ---
-
-titulo("A coluna 'zona'")
-
-# Há 24 freguesias e muitas têm poucos anúncios. Para comparar zonas ficam as 6 maiores
-# com o seu nome, e as outras 18 juntam-se em "outras".
-# value_counts() ordena da maior para a menor; .index[:6] dá os nomes das 6 primeiras
-contagem = dj["neighbourhood_cleansed_ok"].value_counts()
-maiores = contagem.index[:6]
-print(f"As 6 freguesias com mais anúncios: {list(maiores)}")
-print()
-print("Contagem do nº anúncios pelas 6 maiores freguesias e 'outras':")
-# .where(condição, valor): mantém o nome da freguesia onde ela é uma das 6 maiores, põe "outras" no resto.
-# A coluna zona fica só em memória: a tabela no disco não muda
-dj["zona"] = dj["neighbourhood_cleansed_ok"].where(dj["neighbourhood_cleansed_ok"].isin(maiores), "outras")
-print(dj["zona"].value_counts())
-
-# --- Quantos anúncios há em cada grupo? ---
-
-titulo("Quantos anúncios no registo há em cada grupo?")
-
-# Antes das percentagens: quantos anúncios tem cada grupo (zona + faixa)?
-# Um grupo com poucos anúncios daria uma percentagem em que não se pode confiar
-zona_por_faixa = pd.crosstab(dj["zona"], dj["host_band"])
-print(zona_por_faixa)
-print()
-
-# O grupo mais pequeno: .values.min() dá o número (192); .min(axis=1) dá o mínimo de cada linha
-# e .idxmin() o nome da linha onde ele está (Estrela, na faixa "mais de 20")
-print(f"Zona com menos anúncios: {zona_por_faixa.values.min()} ({zona_por_faixa.min(axis=1).idxmin()})")
-print()
-print("Em percentagens:")
-# values + aggfunc: em vez de contar linhas, cada célula faz a média da coluna em_lisboa,
-# que é a parte dos anúncios encontrados nesse grupo. Vezes 100 para ficar em percentagem.
-# Em todas as 7 zonas a percentagem sobe da faixa "1" para a "2 a 5"
-pct_zona = (pd.crosstab(dj["zona"], dj["host_band"], values=dj["em_lisboa"], aggfunc="mean")) * 100
-print(pct_zona.round(2))
-
-
-# --- Gráfico: % de encontrados por faixa, dentro de cada zona ---
-
-# As zonas pela ordem do nº de anúncios (a maior primeiro), com "outras" no fim
-ordem_zonas = list(maiores) + ["outras"]
-
-ax = eixos["zonas"]      # o painel da direita, na mesma janela do gráfico principal
-pct_zona.loc[ordem_zonas].plot.bar(ax=ax, width=0.8)     # um grupo de 4 barras por zona
-ax.set_title("Anúncios com licença encontrada no registo de Lisboa,\npor zona e por nº de anúncios do anfitrião")
-ax.set_xlabel("")
-ax.set_ylabel("% de anúncios encontrados")
-ax.set_ylim(0, 100)
-ax.tick_params(axis="x", rotation=0, labelsize=9)        # os nomes das zonas na horizontal, um pouco mais pequenos
-ax.legend(title="Nº de anúncios do anfitrião", ncols=4, loc="upper center")
-
-# --- Um voto por anftitrião ---
-
-titulo("Um voto por anfitrião")
-
-# No gráfico principal cada anúncio conta uma vez: um anfitrião com 300 anúncios pesa 300 vezes.
-# Aqui cada anfitrião pesa 1. Se o resultado for parecido, a conclusão não depende da maneira de contar.
-
-# Uma linha por anfitrião (5 827): a sua faixa (igual em todos os anúncios dele, basta a primeira)
-# e a parte dos seus anúncios que foi encontrada, de 0 a 1 (a média de True/False)
-
-tabela_por_anfitriao = dj.groupby("host_id").agg(
-    faixa = ("host_band", "first"),
-    parte_encontrada = ("em_lisboa", "mean"))
-
-print(tabela_por_anfitriao)
-print(f"Total anfitriões encontrados: {len(tabela_por_anfitriao)}")
-
-# Agrupar outra vez, agora a tabela dos anfitriões: por faixa, quantos anfitriões e a média da parte.
-# Com os nossos dados: 49,9 / 58,7 / 63,2 / 61,8 %. A faixa "1" dá o mesmo que no gráfico principal
-# (um anfitrião = um anúncio); a "mais de 20" sobe de 57,0 para 61,8, porque as duas baleias
-# passam a valer 2 votos em 74, em vez de 372 anúncios em 3 815
-media_por_faixa = tabela_por_anfitriao.groupby("faixa")["parte_encontrada"].agg(["count", "mean"])
-print(media_por_faixa * 100)
-
-
-# --- Gráfico: um voto por anúncio contra um voto por anfitrião ---
-
-# As duas maneiras de contar, lado a lado: a % do gráfico principal e a média por anfitrião
-duas_contas = pd.DataFrame({
-    "um voto por anúncio": encontrados.values,
-    "um voto por anfitrião": media_por_faixa["mean"].values * 100,
-}, index=encontrados.index)
-
-ax = eixos["votos"]
-duas_contas.plot.bar(ax=ax, width=0.8, color=["tab:blue", "tab:gray"])
-for barras in ax.containers:                             # o número por cima de cada barra
-    ax.bar_label(barras, fmt="%.1f")
-ax.set_title("A mesma pergunta, contada de duas maneiras")
-ax.set_xlabel("Nº de anúncios do anfitrião")
-ax.set_ylabel("% de anúncios encontrados")
-ax.set_ylim(0, 100)
-ax.tick_params(axis="x", rotation=0)
-ax.legend(loc="upper center", ncols=2)
-
-# --- Gráfico: os quatro estados da licença em cada faixa (anexo) ---
-
-# % de cada estado dentro de cada faixa (cada linha soma 100), com "no registo" em baixo
-estados_por_faixa = pd.crosstab(dj["host_band"], dj["estado"], normalize="index") * 100
-estados_por_faixa = estados_por_faixa[["no registo", "isento", "não encontrado", "vazio"]]
-
-ax = eixos["estados"]
-estados_por_faixa.plot.bar(ax=ax, stacked=True, width=0.8,
-                           color=["tab:green", "tab:olive", "tab:red", "lightgray"])
-for barras in ax.containers:                             # a % dentro de cada pedaço da barra
-    ax.bar_label(barras, fmt="%.1f", label_type="center", fontsize=8)
-ax.set_title("Os quatro estados da licença, por nº de anúncios do anfitrião")
-ax.set_xlabel("Nº de anúncios do anfitrião")
-ax.set_ylabel("% dos anúncios da faixa")
-ax.set_ylim(0, 100)
-ax.tick_params(axis="x", rotation=0)
-ax.legend(title="Estado da licença", bbox_to_anchor=(1.01, 1), loc="upper left")
-
-# Arrumar os painéis para os títulos e os nomes não ficarem uns em cima dos outros.
-# w_pad e h_pad afastam os painéis, para cada imagem gravada não apanhar um bocado da vizinha
-fig.tight_layout(w_pad=4, h_pad=3)
-
-
-# --- Os anúncios que dizem estar isentos de registo pedem estadias longas
-
-titulo("Os anúncios que dizem estar isentos de registo pedem estadias longas")
-
-# Estadia longa = o anúncio pede 30 noites ou mais. Porquê 30: a lei do Alojamento Local
-# (DL 128/2014) fala de estadias de menos de 30 dias; a partir daí pode ser um arrendamento
-# normal, que não precisa de registo de AL (ainda por confirmar no texto da lei).
-# A coluna nova guarda True/False em cada anúncio, para depois a usar no groupby
-estadia_longa = dj["minimum_nights"] >= 30
-dj["estadia_longa"] = estadia_longa
-# 10 anúncios ao acaso com estadia longa, para ver que a máscara escolheu bem
-# (random_state=42: sai sempre a mesma amostra)
-print(f"Uma amostra de anúncios que exigem estadias longas (30 noites ou mais):")
-print(dj[estadia_longa][["minimum_nights"]].sample(10, random_state=42))
-# Contagem de verdadeiros e falsos (anúncios vazios dão sempre False)
-# Com os nossos dados: 607 True e 16 546 False; os 47 vazios contam como False
-print(f"Contagem de vazios na coluna minimum_nights: {dj["minimum_nights"].isna().sum()}")
-print()
-print(estadia_longa.value_counts())
-# Por estado da licença: nº de anúncios, a mediana das noites mínimas, quantos pedem estadia longa
-# (somar True/False conta os True) e que parte (a média de True/False, de 0 a 1).
-# Com os nossos dados: isento 508 de 3 405 (14,9 %), no registo 32 de 10 442 (0,3 %),
-# não encontrado 1,5 %, vazio 2,9 %. Dos 607 anúncios com estadia longa, 508 são isentos
-estadia_longa_estados = dj.groupby("estado").agg(
-    num_anuncios = ("id", "count"),
-    mediana = ("minimum_nights", "median"),
-    longos = ("estadia_longa", "sum"),
-    percentagem = ("estadia_longa", "mean")
-)
-print()
-print(estadia_longa_estados)
-
-# --- Que colunas de números andam juntas (correlação) ---
-
-titulo("Que colunas de números andam juntas (correlação)")
-
-# As 8 colunas de números que vamos comparar duas a duas. A correlação vai de −1 a 1:
-# perto de 1 = quando uma sobe, a outra também sobe; perto de −1 = quando uma sobe, a outra desce;
-# perto de 0 = não andam juntas
-cols = ["price_estat", "accommodates", "availability_365",
-         "number_of_reviews_ltm", "host_n", "review_scores_rating",
-           "minimum_nights", "superhost_sim"]
-
-# Pearson usa os próprios valores e mede se os pontos ficam perto de uma linha reta,
-# por isso os preços muito altos puxam-no. Spearman troca cada valor pela sua posição
-# (1.º, 2.º, 3.º...) e mede só "sobem juntas?": um preço extremo é apenas o último da fila.
-# Com os nossos dados: preço × hóspedes 0,56 (Pearson) e 0,61 (Spearman)
-print("Pearson:")
-print(dj[cols].corr().round(2))
-print()
-print("Spearman:")
-print(dj[cols].corr(method="spearman").round(2))
-
-# Dividir o nº de hóspedes em 5 classes (ideia da Sónia), para ver o preço subir de classe em classe.
-# right=False: cada classe inclui o número da esquerda, não o da direita
-# [1, 3) → "1-2" | [3, 5) → "3-4" | [5, 7) → "5-6" | [7, 9) → "7-8" | [9, ∞) → "9 ou mais"
-dj["classe_hospedes"] = pd.cut(dj["accommodates"],
-                        bins = [1, 3, 5, 7, 9, np.inf],
-                        labels =["1-2", "3-4", "5-6", "7-8", "9 ou mais"],
-                        right=False)
-
-# Por classe: quantos anúncios têm preço, a média e a mediana do preço.
-# Com os nossos dados, as medianas sobem sempre: 101 / 153 / 204 / 258 / 377 €
-preco_por_classe = dj.groupby("classe_hospedes").agg(
-    num_anuncios = ("price_estat", "count"),
-    media = ("price_estat", "mean"),
-    mediana = ("price_estat", "median")
-)
-print()
-print("O preço visto por classe:")
-print(preco_por_classe.round(2))
-
-# Correlação entre a classe de hóspedes e o preço, um anúncio de cada vez.
-# A correlação só funciona com números: .cat.codes troca cada classe pela sua posição
-# ("1-2" → 0, "3-4" → 1, ... "9 ou mais" → 4). Com os nossos dados: 0,57
-print("Correlação Spearman entre bandas de hóspedes e preço:")
-bandas_hospedes = dj["classe_hospedes"].cat.codes
-print(dj["price_estat"].corr(bandas_hospedes, method="spearman").round(2))
-
-# A mesma pergunta, mas só com as 5 medianas da tabela. Dá 1,00 porque 5 medianas que sobem
-# sempre estão perfeitamente por ordem; não quer dizer que a ligação seja perfeita.
-# Para o slide conta o 0,57 (um anúncio de cada vez), nunca o 1,00.
-# A posição de cada classe (0 a 4), com o mesmo índice da tabela, para o pandas emparelhar as linhas
-index_ajustado = pd.Series(range(len(preco_por_classe)), index=preco_por_classe.index)
-print("Correlação Spearman entre bandas de hóspedes e medianas da tabela preço-por-classe:")
-print(preco_por_classe["mediana"].corr(index_ajustado, method="spearman"))
-print()
-
-# --- os quatro estados lado a lado ---
-
-titulo("os quatro estados lado a lado")
-
-# Uma linha por estado da licença, para comparar os quatro grupos de anúncios:
-# quantos são, que parte tem anfitrião superhost (a média de 0/1), a nota do meio
-# e quantos têm nota ("count" não conta as notas vazias).
-# Com os nossos dados: os "no registo" têm mais superhosts (36,47 %, contra 20,85 a 27,67 % nos outros);
-# as notas medianas quase não mudam (4,68 a 4,77)
-estados_por_anuncio = dj.groupby("estado").agg(
-    num_anuncios = ("id", "count"),
-    pct_superhost = ("superhost_sim", "mean"),
-    nota_mediana = ("review_scores_rating", "median"),
-    com_nota = ("review_scores_rating", "count")
-)
-# Só a coluna do superhost passa a percentagem (vezes 100); as outras ficam como estão
-estados_por_anuncio["pct_superhost"] = (estados_por_anuncio["pct_superhost"] * 100).round(2)
-
-print("Estados por anúncio:")
-print(estados_por_anuncio)
-
-# --- A força de cada fator (V de Cramér para vários fatores, anexo) ---
-
-titulo("Que fator está mais ligado a 'encontrado no registo' (V de Cramér)")
-
-# A mesma conta do V lá de cima, agora dentro de uma função, para a repetir com vários fatores.
-# Recebe duas colunas, faz a tabela cruzada e devolve o V (0 = nenhuma ligação, 1 = ligação total)
-# e o nº de anúncios que entraram na tabela (a crosstab deixa de fora as linhas com vazios).
-def v_de_cramer(coluna_a, coluna_b):
-    tabela = pd.crosstab(coluna_a, coluna_b)
-    qui2, p, graus, esperadas = chi2_contingency(tabela, correction=False)
-    n = tabela.values.sum()
-    menor = min(tabela.shape) - 1
-    return np.sqrt(qui2 / (n * menor)), n
-
-# O preço em 4 grupos com o mesmo nº de anúncios cada (quartis): qcut corta pelos quartis.
-# Os 2 178 anúncios sem preço ficam de fora, por isso aqui n = 14 975
-quartis_preco = pd.qcut(dj["price_estat"], 4)
-
-fatores = {
-    "faixa do anfitrião": dj["host_band"],
-    "quartis de preço": quartis_preco,
-    "zona (6 freguesias + outras)": dj["zona"],
-    "tipo de alojamento": dj["room_type"],
-}
-
-# Um V por fator, sempre contra a mesma coluna em_lisboa
-resultados = {}
-for nome, coluna in fatores.items():
-    v_fator, n_fator = v_de_cramer(coluna, dj["em_lisboa"])
-    resultados[nome] = {"V": round(v_fator, 2), "n": n_fator}
-
-# Do mais forte para o mais fraco. Esperado: preço 0,17 | zona 0,17 | tipo 0,15 | faixa 0,10
-ranking = pd.DataFrame(resultados).T.sort_values("V", ascending=False)
-ranking["n"] = ranking["n"].astype(int)       # o .T deixa o n com casas decimais (14975.0); assim fica inteiro
-print(ranking)
-print()
-
-# A faixa do anfitrião separada por tipo de alojamento: a ligação é fraca nas casas inteiras
-# (0,10) e quase três vezes mais forte nos quartos privados (0,29)
-for tipo in ["Entire home/apt", "Private room"]:
-    so_este_tipo = dj["room_type"] == tipo
-    v_tipo, n_tipo = v_de_cramer(dj.loc[so_este_tipo, "host_band"], dj.loc[so_este_tipo, "em_lisboa"])
-    print(f"Faixa do anfitrião, só {tipo}: V = {v_tipo:.2f} (n = {n_tipo})")
-
-# --- Gravar os gráficos em imagens, para os slides ---
-
-from matplotlib.transforms import Bbox
-
-# A pasta das imagens fica dentro de data/, por isso não vai para o GitHub.
-# A numeração continua a do Describe (imagens 1 a 4)
-FIGURAS = DATA / "figuras"
-FIGURAS.mkdir(exist_ok=True)       # cria a pasta se ainda não existir
-
-def gravar_parte(nome, *paineis):
-    """Grava só os painéis pedidos da janela, num ficheiro à parte"""
-    caixa = Bbox.union([p.get_tightbbox() for p in paineis])     # o retângulo que os contém
-    polegadas = caixa.transformed(fig.dpi_scale_trans.inverted())  # de píxeis para polegadas
-    fig.savefig(FIGURAS / nome, bbox_inches=polegadas.padded(0.1), dpi=150)
-
-gravar_parte("5_encontrados_por_faixa.png", eixos["faixas"])
-gravar_parte("6_encontrados_por_zona.png", eixos["zonas"])
-gravar_parte("7_duas_maneiras_de_contar.png", eixos["votos"])
-gravar_parte("8_estados_por_faixa.png", eixos["estados"])
-
-# --- Gráficos das correlações (numa segunda janela) ---
-
-# Nomes curtos em português para os eixos, pela mesma ordem de cols
-nomes = ["preço", "hóspedes", "dias livres no ano", "comentários 12 meses",
-         "anúncios do anfitrião", "nota", "noites mínimas", "superhost"]
-
-fig_corr, (ax_pontos, ax_calor) = plt.subplots(1, 2, figsize=(17, 7))
-
-# Gráfico de pontos: preço contra hóspedes. Um ponto por anúncio.
-# alpha=0.15: pontos transparentes; onde há muitos uns em cima dos outros fica mais escuro
-ax_pontos.scatter(dj["accommodates"], dj["price_estat"], s=8, alpha=0.15)
-# A mediana do preço para cada nº de hóspedes, como uma linha por cima dos pontos
-mediana_por_hospedes = dj.groupby("accommodates")["price_estat"].median()
-ax_pontos.plot(mediana_por_hospedes.index, mediana_por_hospedes.values,
-               color="tab:red", marker="o", label="mediana do preço")
-ax_pontos.set_ylim(0, 1000)   # só até 1 000 €, para se ver a maioria (os 36 acima ficam fora do desenho)
-ax_pontos.set_title("Preço contra nº de hóspedes (Spearman 0,61)")
-ax_pontos.set_xlabel("Nº de hóspedes")
-ax_pontos.set_ylabel("Preço por noite (€)")
-ax_pontos.legend(loc="upper left")
-
-# Heat map: a tabela de Spearman pintada. Vermelho = sobem juntas, azul = uma sobe e a outra desce
-spearman = dj[cols].corr(method="spearman")
-imagem = ax_calor.imshow(spearman, cmap="coolwarm", vmin=-1, vmax=1)
-ax_calor.set_xticks(range(len(nomes)), nomes, rotation=45, ha="right")
-ax_calor.set_yticks(range(len(nomes)), nomes)
-# Escrever o número dentro de cada quadrado
-for linha in range(len(nomes)):
-    for coluna in range(len(nomes)):
-        ax_calor.text(coluna, linha, f"{spearman.iloc[linha, coluna]:.2f}", ha="center", va="center")
-ax_calor.set_title("Correlação de Spearman entre as colunas de números")
-fig_corr.colorbar(imagem, ax=ax_calor)      # a barra ao lado que diz que cor é que número
-
-fig_corr.tight_layout(w_pad=4)
-
-# Gravar cada painel numa imagem à parte (a mesma ideia do gravar_parte, mas para esta janela)
-for nome, painel in [("9_preco_contra_hospedes.png", ax_pontos),
-                     ("10_mapa_de_correlacoes.png", ax_calor)]:
-    caixa = painel.get_tightbbox().transformed(fig_corr.dpi_scale_trans.inverted())
-    fig_corr.savefig(FIGURAS / nome, bbox_inches=caixa.padded(0.1), dpi=150)
-
-# --- Gráfico: o preço por classe de hóspedes (numa terceira janela) ---
-
-fig_classes, ax_classes = plt.subplots(figsize=(9, 6))
-
-# Uma caixa por classe, com os preços dos anúncios dessa classe (só os que têm preço)
-classes = preco_por_classe.index
-precos_por_classe = [dj.loc[dj["classe_hospedes"] == c, "price_estat"].dropna() for c in classes]
-
-# showfliers=False: não desenhar os pontos dos preços extremos, para as caixas não ficarem espalmadas
-ax_classes.boxplot(precos_por_classe, tick_labels=classes, showfliers=False)
-
-# A mediana de cada classe escrita por cima da sua caixa
-for posicao, mediana in enumerate(preco_por_classe["mediana"], start=1):
-    ax_classes.text(posicao, mediana, f"{mediana:.0f} €", ha="center", va="bottom",
-                    color="tab:orange", fontweight="bold")
-
-# O nº de anúncios de cada classe, por baixo do nome
-ax_classes.set_xticks(range(1, len(classes) + 1),
-                      [f"{c}\n(n = {n})" for c, n in zip(classes, preco_por_classe["num_anuncios"])])
-ax_classes.set_title("Preço por noite, por nº de hóspedes")
-ax_classes.set_xlabel("Nº de hóspedes")
-ax_classes.set_ylabel("Preço por noite (€)")
-
-fig_classes.tight_layout()
-fig_classes.savefig(FIGURAS / "11_preco_por_classe_de_hospedes.png", dpi=150)
-
-# --- As classes de hóspedes contadas de duas maneiras (numa quarta janela) ---
-
-# As duas correlações, para escrever nos títulos 
-rho_anuncios = dj["price_estat"].corr(bandas_hospedes, method="spearman")
-rho_medianas = preco_por_classe["mediana"].corr(index_ajustado, method="spearman")
-texto_anuncios = f"{rho_anuncios:.2f}".replace(".", ",")
-texto_medianas = f"{rho_medianas:.2f}".replace(".", ",")
-
-fig_sonia, (ax_medianas, ax_anuncios) = plt.subplots(1, 2, figsize=(14, 6), sharey=True)
-posicoes = np.arange(len(preco_por_classe))       # 0, 1, 2, 3, 4: uma posição por classe
-
-# Esquerda: só as 5 medianas, com o valor escrito por cima de cada ponto
-ax_medianas.plot(posicoes, preco_por_classe["mediana"], color="tab:red", marker="o", markersize=10, linewidth=2.5)
-for x, mediana in zip(posicoes, preco_por_classe["mediana"]):
-    ax_medianas.text(x, mediana + 25, f"{mediana:.0f} €", ha="center", color="tab:red", fontweight="bold")
-ax_medianas.set_title(f"Só as 5 medianas\nSpearman = {texto_medianas}", fontsize=13)
-
-# Direita: um ponto por anúncio. Cada ponto é empurrado um pouco para o lado, ao acaso,
-# para os pontos da mesma classe não ficarem todos numa só linha vertical
-sorteio = np.random.default_rng(0)                # sempre o mesmo sorteio, para o desenho não mudar
-for x, classe in zip(posicoes, preco_por_classe.index):
-    precos = dj.loc[dj["classe_hospedes"] == classe, "price_estat"].dropna()
-    ax_anuncios.scatter(x + sorteio.uniform(-0.3, 0.3, len(precos)), precos, s=5, alpha=0.08, color="tab:blue")
-ax_anuncios.plot(posicoes, preco_por_classe["mediana"], color="tab:red", marker="o", markersize=10,
-                 linewidth=2.5, label="mediana")
-total = preco_por_classe["num_anuncios"].sum()
-ax_anuncios.set_title(f"Os {total} anúncios, um ponto cada\nSpearman = {texto_anuncios}", fontsize=13)
-ax_anuncios.legend(loc="upper left")
-
-# O que é igual nos dois painéis: nomes das classes com o n, eixo do preço até 1 000 €
-for ax in (ax_medianas, ax_anuncios):
-    ax.set_xticks(posicoes, [f"{c}\n(n = {n})" for c, n in zip(preco_por_classe.index, preco_por_classe["num_anuncios"])])
-    ax.set_xlabel("Nº de hóspedes")
-    ax.set_ylim(0, 1000)
-    ax.grid(axis="y", alpha=0.3)
-ax_medianas.set_ylabel("Preço por noite (€)")
-
-acima_de_1000 = (dj["price_estat"] > 1000).sum()
-fig_sonia.suptitle("Preço e classes de hóspedes: a mesma subida, contada de duas maneiras", fontsize=15)
-fig_sonia.text(0.5, 0.005, f"Preços acima de 1 000 € ({acima_de_1000} anúncios) ficam fora do desenho.",
-               ha="center", fontsize=9, color="gray")
-fig_sonia.tight_layout(rect=(0, 0.03, 1, 1))
-fig_sonia.savefig(FIGURAS / "12_classes_de_hospedes_duas_maneiras.png", dpi=150)
-
-# --- Gráfico: encontrados no registo por faixa, casas inteiras contra quartos privados (quinta janela) ---
-
-# O V do passo 11 diz que a faixa conta pouco nas casas inteiras (0,10) e muito mais nos quartos
-# privados (0,29). Este gráfico mostra porquê: as mesmas barras do gráfico 5, mas separadas por tipo.
-tipos = {"Entire home/apt": "Casas inteiras", "Private room": "Quartos privados"}
-cores = {"Entire home/apt": "tab:blue", "Private room": "tab:orange"}
-
-fig_tipos, ax_tipos = plt.subplots(figsize=(10, 6))
-faixas = dj["host_band"].cat.categories           # "1", "2 a 5", "6 a 20", "mais de 20", por esta ordem
-posicoes_faixas = np.arange(len(faixas))           # 0, 1, 2, 3: uma posição por faixa
-largura = 0.38                                     # cada barra ocupa pouco menos de metade do espaço da faixa
-
-for i, (tipo, nome) in enumerate(tipos.items()):
-    so_este_tipo = dj[dj["room_type"] == tipo]
-    # Por faixa: a % de encontrados (média de True/False × 100) e o nº de anúncios
-    # observed=False: mostra as 4 faixas mesmo que alguma não tivesse anúncios deste tipo
-    por_faixa = so_este_tipo.groupby("host_band", observed=False)["em_lisboa"].agg(["mean", "count"])
-    percentagens = por_faixa["mean"] * 100
-
-    # A V deste tipo, escrita na legenda (com vírgula, à portuguesa)
-    v_tipo, n_tipo = v_de_cramer(so_este_tipo["host_band"], so_este_tipo["em_lisboa"])
-    rotulo = f"{nome} (n = {n_tipo}, V = {v_tipo:.2f})".replace(".", ",")
-
-    # A barra das casas fica à esquerda do centro da faixa, a dos quartos à direita
-    x = posicoes_faixas + (i - 0.5) * largura
-    ax_tipos.bar(x, percentagens, width=largura, color=cores[tipo], label=rotulo)
-
-    # A % por cima de cada barra e o nº de anúncios dentro dela, junto à base
-    for xi, pct, n_barra in zip(x, percentagens, por_faixa["count"]):
-        ax_tipos.text(xi, pct + 1, f"{pct:.0f} %", ha="center", va="bottom", fontweight="bold")
-        ax_tipos.text(xi, 2, f"n = {n_barra}", ha="center", va="bottom", fontsize=8, color="white")
-
-ax_tipos.set_xticks(posicoes_faixas, faixas)
-ax_tipos.set_xlabel("Nº de anúncios do anfitrião (faixa)")
-ax_tipos.set_ylabel("% de anúncios que correspondem a uma casa registada em Lisboa")
-ax_tipos.set_ylim(0, 100)
-ax_tipos.set_title("Nas casas inteiras a faixa quase não conta; nos quartos privados conta muito")
-ax_tipos.legend(loc="upper left")
-ax_tipos.grid(axis="y", alpha=0.3)
-
-fig_tipos.tight_layout()
-fig_tipos.savefig(FIGURAS / "33_encontrados_por_faixa_e_tipo.png", dpi=150)
-# Mostrar a janela com os quatro painéis. Um só plt.show(), no fim do ficheiro
-
-plt.show()
 
-
-
+def ler_dados(caminho):
+    if not caminho.exists():
+        raise FileNotFoundError(
+            f"Não foi encontrado o ficheiro:\n{caminho}\n\n"
+            "Confirma que a etapa 4 foi executada e que 4_ready.csv "
+            "está na pasta do projeto."
+        )
+    return pd.read_csv(
+        caminho,
+        encoding="utf-8-sig",
+        low_memory=False,
+        dtype={"id": "string", "host_id": "string"}
+    )
+
+
+def hash_ficheiro(caminho):
+    """Calcula SHA-256 para confirmar que o ficheiro de entrada não mudou."""
+    sha = hashlib.sha256()
+    with caminho.open("rb") as ficheiro:
+        for bloco in iter(lambda: ficheiro.read(1024 * 1024), b""):
+            sha.update(bloco)
+    return sha.hexdigest()
+
+
+def guardar_csv(df, nome):
+    caminho = PASTA_RESULTADOS / nome
+    df.to_csv(caminho, index=False, encoding="utf-8-sig")
+    return caminho
+
+
+def tabela_html(df):
+    if df.empty:
+        return "<p><em>Sem registos para apresentar.</em></p>"
+    return df.to_html(
+        index=False, border=0, classes="dados", escape=True, na_rep="—"
+    )
+
+
+def adicionar_secao_relatorio(titulo_secao, conteudo_html):
+    if not FICHEIRO_RELATORIO.exists():
+        raise FileNotFoundError(
+            f"Não foi encontrado {FICHEIRO_RELATORIO.name}. "
+            "É necessário usar o relatório consolidado das etapas anteriores."
+        )
+
+    texto = FICHEIRO_RELATORIO.read_text(encoding="utf-8")
+    if "</body>" not in texto:
+        raise ValueError("O relatório não contém </body>; não foi alterado.")
+
+    inicio_existe = MARCADOR_INICIO in texto
+    fim_existe = MARCADOR_FIM in texto
+    if inicio_existe != fim_existe:
+        raise ValueError(
+            "O relatório contém apenas um marcador da etapa 6. "
+            "Não foi alterado para proteger o histórico."
+        )
+
+    secao = (
+        f"\n{MARCADOR_INICIO}\n"
+        f"<section><h2>{html.escape(titulo_secao)}</h2>"
+        f"{conteudo_html}</section>\n"
+        f"{MARCADOR_FIM}\n"
+    )
+
+    if inicio_existe:
+        i = texto.index(MARCADOR_INICIO)
+        f = texto.index(MARCADOR_FIM) + len(MARCADOR_FIM)
+        texto = texto[:i] + secao + texto[f:]
+    else:
+        texto = texto.replace("</body>", secao + "</body>", 1)
+
+    FICHEIRO_RELATORIO.write_text(texto, encoding="utf-8")
+
+
+def estatisticas_numericas(serie):
+    x = pd.to_numeric(serie, errors="coerce").dropna()
+    if x.empty:
+        return {
+            "n": 0, "média": np.nan, "desvio_padrão": np.nan,
+            "mínimo": np.nan, "p05": np.nan, "p25": np.nan,
+            "mediana": np.nan, "p75": np.nan, "p90": np.nan,
+            "p95": np.nan, "p99": np.nan, "máximo": np.nan,
+        }
+    return {
+        "n": int(x.count()),
+        "média": x.mean(),
+        "desvio_padrão": x.std(),
+        "mínimo": x.min(),
+        "p05": x.quantile(.05),
+        "p25": x.quantile(.25),
+        "mediana": x.median(),
+        "p75": x.quantile(.75),
+        "p90": x.quantile(.90),
+        "p95": x.quantile(.95),
+        "p99": x.quantile(.99),
+        "máximo": x.max(),
+    }
+
+
+def resumo_por_grupo(dados, grupo, variavel, nome_grupo=None):
+    """Resumo numérico por grupo, sem excluir valores extremos."""
+    temp = dados[[grupo, variavel]].copy()
+    temp[variavel] = pd.to_numeric(temp[variavel], errors="coerce")
+    temp = temp.dropna(subset=[grupo, variavel])
+    if temp.empty:
+        return pd.DataFrame()
+
+    resultado = (
+        temp.groupby(grupo, dropna=False)[variavel]
+        .agg(
+            n="count", média="mean", desvio_padrão="std",
+            mediana="median", mínimo="min", máximo="max"
+        )
+        .reset_index()
+    )
+    quantis = temp.groupby(grupo)[variavel].quantile([.25, .75]).unstack()
+    quantis = quantis.rename(columns={.25: "p25", .75: "p75"}).reset_index()
+    resultado = resultado.merge(quantis, on=grupo, how="left")
+    resultado = resultado[
+        [grupo, "n", "média", "desvio_padrão", "p25", "mediana", "p75", "mínimo", "máximo"]
+    ]
+    resultado = resultado.sort_values("n", ascending=False)
+    if nome_grupo:
+        resultado = resultado.rename(columns={grupo: nome_grupo})
+    return resultado
+
+
+def tabela_join_por_grupo(dados, grupo, nome_grupo):
+    """Contagens e percentagens por linha para os estados do cruzamento."""
+    temp = dados[[grupo, "join_estado"]].copy()
+    temp[grupo] = temp[grupo].astype("string").fillna("sem informação")
+    temp["join_estado"] = temp["join_estado"].astype("string").fillna("sem classificação")
+
+    contagens = pd.crosstab(temp[grupo], temp["join_estado"], dropna=False)
+    for estado in ESTADOS_JOIN:
+        if estado not in contagens.columns:
+            contagens[estado] = 0
+    if "sem classificação" not in contagens.columns:
+        contagens["sem classificação"] = 0
+
+    contagens["Total"] = contagens.sum(axis=1)
+    percentagens = contagens[ESTADOS_JOIN + ["sem classificação"]].div(
+        contagens["Total"].replace(0, np.nan), axis=0
+    ) * 100
+
+    linhas = []
+    for categoria in contagens.index:
+        linha = {
+            nome_grupo: categoria,
+            "Anúncios": int(contagens.loc[categoria, "Total"]),
+        }
+        for estado in ESTADOS_JOIN + ["sem classificação"]:
+            linha[f"{estado} (n)"] = int(contagens.loc[categoria, estado])
+            linha[f"{estado} (%)"] = round(float(percentagens.loc[categoria, estado]), 2)
+        linhas.append(linha)
+
+    return pd.DataFrame(linhas).sort_values("Anúncios", ascending=False)
+
+
+def guardar_grafico(fig, nome):
+    caminho = PASTA_RESULTADOS / nome
+    fig.tight_layout()
+    fig.savefig(caminho, dpi=180, bbox_inches="tight")
+    plt.close(fig)
+    return caminho.name
+
+
+def formato_numero(valor, casas=2):
+    if pd.isna(valor):
+        return "—"
+    return f"{valor:,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+# =====================================================================
+# 3. EXECUÇÃO
+# =====================================================================
+
+def main():
+    titulo("1. Leitura e validação do dataset")
+
+    PASTA_RESULTADOS.mkdir(parents=True, exist_ok=True)
+    hash_antes = hash_ficheiro(FICHEIRO_ENTRADA)
+    dados = ler_dados(FICHEIRO_ENTRADA)
+    n = len(dados)
+    ids_entrada = dados["id"].copy() if "id" in dados else None
+
+    obrigatorias = [
+        "id", "join_estado", "neighbourhood_cleansed", "room_type",
+        "tipo_unidade_analise", "host_listing_band", "is_hotel",
+        "capacity_difference_airbnb_minus_rnal", "capacity_difference_percent",
+        "capacity_comparison", "capacity_comparable",
+        "days_first_review_minus_rnal_registration", "temporal_comparison",
+        "temporal_comparable", "rnal_registration_year",
+    ]
+    ausentes = [c for c in obrigatorias if c not in dados.columns]
+    if ausentes:
+        raise KeyError("Colunas obrigatórias ausentes: " + ", ".join(ausentes))
+    if dados["id"].isna().any() or dados["id"].duplicated().any():
+        raise ValueError("O dataset contém IDs Airbnb vazios ou duplicados.")
+
+    print(f"Dataset: {FICHEIRO_ENTRADA.name}")
+    print(f"Registos: {n:,}")
+    print(f"Colunas: {len(dados.columns)}")
+
+    # -----------------------------------------------------------------
+    # 2. Comparação de capacidade Airbnb–RNAL
+    # -----------------------------------------------------------------
+    titulo("2. Comparação de capacidade Airbnb–RNAL")
+
+    capacidade = pd.to_numeric(
+        dados["capacity_difference_airbnb_minus_rnal"], errors="coerce"
+    )
+    capacidade_pct = pd.to_numeric(
+        dados["capacity_difference_percent"], errors="coerce"
+    )
+    mask_cap = capacidade.notna()
+
+    resumo_capacidade = pd.DataFrame([
+        {"Indicador": "Anúncios no dataset", "Valor": n},
+        {"Indicador": "Anúncios comparáveis", "Valor": int(mask_cap.sum())},
+        {"Indicador": "Anúncios não comparáveis", "Valor": int((~mask_cap).sum())},
+        {"Indicador": "Airbnb com capacidade inferior ao RNAL", "Valor": int(dados["capacity_comparison"].eq("Airbnb inferior ao RNAL").sum())},
+        {"Indicador": "Capacidades iguais", "Valor": int(dados["capacity_comparison"].eq("capacidades iguais").sum())},
+        {"Indicador": "Airbnb com capacidade superior ao RNAL", "Valor": int(dados["capacity_comparison"].eq("Airbnb superior ao RNAL").sum())},
+    ])
+    stats_cap = estatisticas_numericas(capacidade)
+    resumo_capacidade = pd.concat([
+        resumo_capacidade,
+        pd.DataFrame([{"Indicador": f"Diferença de capacidade — {k}", "Valor": v} for k, v in stats_cap.items()])
+    ], ignore_index=True)
+    guardar_csv(resumo_capacidade, "01_resumo_capacidade.csv")
+
+    distribuicao_capacidade = (
+        dados["capacity_comparison"].astype("string").fillna("sem classificação")
+        .value_counts(dropna=False).rename_axis("Comparação de capacidade")
+        .reset_index(name="Anúncios")
+    )
+    distribuicao_capacidade["Percentagem do total (%)"] = (
+        distribuicao_capacidade["Anúncios"] / n * 100
+    ).round(2)
+    guardar_csv(distribuicao_capacidade, "02_distribuicao_comparacao_capacidade.csv")
+
+    cap_por_bairro = resumo_por_grupo(
+        dados.loc[mask_cap], "neighbourhood_cleansed",
+        "capacity_difference_airbnb_minus_rnal", "Bairro"
+    )
+    cap_por_tipo = resumo_por_grupo(
+        dados.loc[mask_cap], "room_type",
+        "capacity_difference_airbnb_minus_rnal", "Tipologia Airbnb"
+    )
+    cap_por_anfitriao = resumo_por_grupo(
+        dados.loc[mask_cap], "host_listing_band",
+        "capacity_difference_airbnb_minus_rnal", "Dimensão do anfitrião"
+    )
+    guardar_csv(cap_por_bairro, "03_diferenca_capacidade_por_bairro.csv")
+    guardar_csv(cap_por_tipo, "04_diferenca_capacidade_por_tipologia.csv")
+    guardar_csv(cap_por_anfitriao, "05_diferenca_capacidade_por_anfitriao.csv")
+
+    cap_pct_stats = pd.DataFrame([estatisticas_numericas(capacidade_pct)])
+    guardar_csv(cap_pct_stats, "06_resumo_diferenca_capacidade_percentual.csv")
+
+    # Gráfico categórico: todas as observações, sem exclusões.
+    ordem_cap = [
+        "Airbnb inferior ao RNAL", "capacidades iguais",
+        "Airbnb superior ao RNAL", "não comparável"
+    ]
+    cont_cap = dados["capacity_comparison"].value_counts().reindex(ordem_cap, fill_value=0)
+    fig, ax = plt.subplots(figsize=(9, 5))
+    ax.barh(cont_cap.index, cont_cap.values)
+    ax.set_title("Comparação da capacidade indicada no Airbnb e no RNAL")
+    ax.set_xlabel("Número de anúncios")
+    ax.set_ylabel("")
+    for i, v in enumerate(cont_cap.values):
+        ax.text(v, i, f" {v:,}".replace(",", "."), va="center")
+    grafico_cap = guardar_grafico(fig, "01_comparacao_capacidade.png")
+
+    # Histograma: limita-se apenas a janela visual p1–p99; os dados não são alterados.
+    x_cap = capacidade.dropna()
+    fig, ax = plt.subplots(figsize=(9, 5))
+    if not x_cap.empty:
+        lo, hi = x_cap.quantile(.01), x_cap.quantile(.99)
+        ax.hist(x_cap.clip(lower=lo, upper=hi), bins=35, edgecolor="black")
+        ax.set_title("Distribuição da diferença de capacidade Airbnb − RNAL")
+        ax.set_xlabel("Diferença de capacidade (hóspedes) — valores limitados visualmente a p1–p99")
+        ax.set_ylabel("Número de anúncios")
+    else:
+        ax.text(.5, .5, "Sem observações comparáveis", ha="center", va="center")
+    grafico_hist_cap = guardar_grafico(fig, "02_distribuicao_diferenca_capacidade.png")
+
+    # -----------------------------------------------------------------
+    # 3. Comparação temporal
+    # -----------------------------------------------------------------
+    titulo("3. Comparação temporal entre registo RNAL e primeira review")
+
+    dias = pd.to_numeric(
+        dados["days_first_review_minus_rnal_registration"], errors="coerce"
+    )
+    mask_temp = dias.notna()
+    resumo_temporal = pd.DataFrame([
+        {"Indicador": "Anúncios no dataset", "Valor": n},
+        {"Indicador": "Anúncios temporalmente comparáveis", "Valor": int(mask_temp.sum())},
+        {"Indicador": "Primeira review anterior ao registo RNAL", "Valor": int(dados["temporal_comparison"].eq("primeira_review_anterior_ao_registo").sum())},
+        {"Indicador": "Primeira review posterior ao registo RNAL", "Valor": int(dados["temporal_comparison"].eq("primeira_review_posterior_ao_registo").sum())},
+        {"Indicador": "Primeira review na mesma data", "Valor": int(dados["temporal_comparison"].eq("mesma_data").sum())},
+        {"Indicador": "Não comparáveis", "Valor": int((~mask_temp).sum())},
+    ])
+    stats_temp = estatisticas_numericas(dias)
+    resumo_temporal = pd.concat([
+        resumo_temporal,
+        pd.DataFrame([{"Indicador": f"Diferença temporal (dias) — {k}", "Valor": v} for k, v in stats_temp.items()])
+    ], ignore_index=True)
+    guardar_csv(resumo_temporal, "07_resumo_temporal.csv")
+
+    distribuicao_temporal = (
+        dados["temporal_comparison"].astype("string").fillna("sem classificação")
+        .value_counts(dropna=False).rename_axis("Comparação temporal")
+        .reset_index(name="Anúncios")
+    )
+    distribuicao_temporal["Percentagem do total (%)"] = (
+        distribuicao_temporal["Anúncios"] / n * 100
+    ).round(2)
+    guardar_csv(distribuicao_temporal, "08_distribuicao_comparacao_temporal.csv")
+
+    temp_comparavel = dados.loc[mask_temp].copy()
+    temp_comparavel["_dias_gap"] = dias.loc[mask_temp]
+    temp_comparavel["_review_anterior"] = temp_comparavel["_dias_gap"] < 0
+
+    temp_por_bairro = resumo_por_grupo(
+        temp_comparavel, "neighbourhood_cleansed", "_dias_gap", "Bairro"
+    )
+    temp_por_tipo = resumo_por_grupo(
+        temp_comparavel, "room_type", "_dias_gap", "Tipologia Airbnb"
+    )
+    temp_por_ano = resumo_por_grupo(
+        temp_comparavel, "rnal_registration_year", "_dias_gap", "Ano de registo RNAL"
+    )
+    guardar_csv(temp_por_bairro, "09_diferenca_temporal_por_bairro.csv")
+    guardar_csv(temp_por_tipo, "10_diferenca_temporal_por_tipologia.csv")
+    guardar_csv(temp_por_ano, "11_diferenca_temporal_por_ano_registo.csv")
+
+    anterior_por_bairro = (
+        temp_comparavel.groupby("neighbourhood_cleansed", dropna=False)
+        .agg(anuncios_comparaveis=("id", "count"),
+             primeira_review_anterior=("_review_anterior", "sum"))
+        .reset_index()
+        .rename(columns={"neighbourhood_cleansed": "Bairro"})
+    )
+    anterior_por_bairro["percentagem_review_anterior (%)"] = (
+        anterior_por_bairro["primeira_review_anterior"] /
+        anterior_por_bairro["anuncios_comparaveis"] * 100
+    ).round(2)
+    anterior_por_bairro = anterior_por_bairro.sort_values(
+        "anuncios_comparaveis", ascending=False
+    )
+    guardar_csv(anterior_por_bairro, "12_reviews_anteriores_por_bairro.csv")
+
+    anterior_por_tipo = (
+        temp_comparavel.groupby("room_type", dropna=False)
+        .agg(anuncios_comparaveis=("id", "count"),
+             primeira_review_anterior=("_review_anterior", "sum"))
+        .reset_index()
+        .rename(columns={"room_type": "Tipologia Airbnb"})
+    )
+    anterior_por_tipo["percentagem_review_anterior (%)"] = (
+        anterior_por_tipo["primeira_review_anterior"] /
+        anterior_por_tipo["anuncios_comparaveis"] * 100
+    ).round(2)
+    guardar_csv(anterior_por_tipo, "13_reviews_anteriores_por_tipologia.csv")
+
+    # Histograma temporal com janela visual p1–p99; não remove observações.
+    fig, ax = plt.subplots(figsize=(9, 5))
+    if not dias.dropna().empty:
+        lo, hi = dias.dropna().quantile(.01), dias.dropna().quantile(.99)
+        ax.hist(dias.dropna().clip(lower=lo, upper=hi), bins=40, edgecolor="black")
+        ax.axvline(0, linestyle="--", linewidth=1)
+        ax.set_title("Diferença entre first_review e DataRegisto do RNAL")
+        ax.set_xlabel("first_review − DataRegisto (dias) — janela visual p1–p99")
+        ax.set_ylabel("Número de anúncios")
+    else:
+        ax.text(.5, .5, "Sem observações temporalmente comparáveis", ha="center", va="center")
+    grafico_temp = guardar_grafico(fig, "03_distribuicao_diferenca_temporal.png")
+
+    # -----------------------------------------------------------------
+    # 4. Estado do cruzamento por características dos anúncios
+    # -----------------------------------------------------------------
+    titulo("4. Estado do cruzamento por grupos")
+
+    grupos = [
+        ("neighbourhood_cleansed", "Bairro", "14_join_por_bairro.csv"),
+        ("room_type", "Tipologia Airbnb", "15_join_por_room_type.csv"),
+        ("tipo_unidade_analise", "Tipo de unidade", "16_join_por_tipo_unidade.csv"),
+        ("host_listing_band", "Dimensão do anfitrião", "17_join_por_dimensao_anfitriao.csv"),
+    ]
+
+    tabelas_join = {}
+    for coluna, nome, ficheiro in grupos:
+        tabela = tabela_join_por_grupo(dados, coluna, nome)
+        tabelas_join[nome] = tabela
+        guardar_csv(tabela, ficheiro)
+
+    # Gráfico 100% empilhado para os bairros, mantendo todos os estados.
+    bairro_plot = tabelas_join["Bairro"].copy()
+    col_pct = [f"{estado} (%)" for estado in ESTADOS_JOIN]
+    bairro_plot = bairro_plot.sort_values("Anúncios", ascending=True)
+    fig, ax = plt.subplots(figsize=(10, 9))
+    esquerda = np.zeros(len(bairro_plot))
+    for estado in ESTADOS_JOIN:
+        valores = bairro_plot[f"{estado} (%)"].to_numpy(dtype=float)
+        ax.barh(bairro_plot["Bairro"], valores, left=esquerda, label=estado)
+        esquerda += valores
+    ax.set_xlim(0, 100)
+    ax.set_xlabel("Percentagem dentro de cada bairro (%)")
+    ax.set_title("Distribuição dos estados do cruzamento por bairro")
+    ax.legend(title="Estado do cruzamento", bbox_to_anchor=(1.02, 1), loc="upper left")
+    grafico_join = guardar_grafico(fig, "04_estados_join_por_bairro.png")
+
+    # -----------------------------------------------------------------
+    # 5. Análise complementar por modalidade RNAL e por registo distinto
+    # -----------------------------------------------------------------
+    titulo("5. Análise complementar por modalidade e registo RNAL")
+
+    cap_comparavel = dados.loc[mask_cap].copy()
+    cap_comparavel["flag_excesso_capacidade"] = capacidade.loc[mask_cap].gt(0)
+    cap_comparavel["rnal_key_analysis"] = cap_comparavel["rnal_NrRNAL_key_normalized"].astype("string")
+
+    por_modalidade = (
+        cap_comparavel.groupby("rnal_Modalidade", dropna=False)
+        .agg(
+            anuncios_comparaveis=("id", "count"),
+            anuncios_com_excesso=("flag_excesso_capacidade", "sum"),
+            registos_rnal_distintos=("rnal_key_analysis", "nunique"),
+        ).reset_index()
+        .rename(columns={"rnal_Modalidade": "Modalidade RNAL"})
+    )
+    por_modalidade["percentagem_anuncios_com_excesso (%)"] = (
+        por_modalidade["anuncios_com_excesso"] /
+        por_modalidade["anuncios_comparaveis"].replace(0, np.nan) * 100
+    ).round(2)
+    por_modalidade = por_modalidade.sort_values("anuncios_comparaveis", ascending=False)
+    guardar_csv(por_modalidade, "20_lotacao_por_modalidade_rnal.csv")
+
+    # Uma linha por número RNAL distinto. Um registo partilhado por vários
+    # anúncios conta uma única vez nesta perspetiva complementar.
+    registos_rnal = cap_comparavel.groupby("rnal_key_analysis", dropna=False).agg(
+        modalidade_rnal=("rnal_Modalidade", "first"),
+        capacidade_registada=("rnal_capacity_numeric", "first"),
+        anuncios_associados=("id", "count"),
+        anuncios_com_excesso=("flag_excesso_capacidade", "sum"),
+    ).reset_index()
+    registos_rnal["registo_com_pelo_menos_um_excesso"] = registos_rnal["anuncios_com_excesso"].gt(0)
+    registos_rnal["registo_partilhado_por_varios_anuncios"] = registos_rnal["anuncios_associados"].gt(1)
+
+    temp_por_rnal = dados.loc[
+        dados["temporal_comparable"].fillna(False)
+        & dados["rnal_NrRNAL_key_normalized"].notna()
+    ].copy()
+    temp_por_rnal["rnal_key_analysis"] = temp_por_rnal["rnal_NrRNAL_key_normalized"].astype("string")
+    temp_por_rnal["flag_review_anterior"] = pd.to_numeric(
+        temp_por_rnal["days_first_review_minus_rnal_registration"], errors="coerce"
+    ).lt(0)
+    anteriores_por_rnal = temp_por_rnal.groupby("rnal_key_analysis")["flag_review_anterior"].any()
+    registos_rnal["registo_com_pelo_menos_uma_review_anterior"] = (
+        registos_rnal["rnal_key_analysis"].map(anteriores_por_rnal).astype("boolean").fillna(False).astype(bool)
+    )
+    guardar_csv(registos_rnal, "21_analise_por_registo_rnal.csv")
+
+    resumo_registos = pd.DataFrame([
+        {"Indicador": "Registos RNAL distintos associados a anúncios com capacidade comparável", "Valor": len(registos_rnal)},
+        {"Indicador": "Registos associados a mais de um anúncio", "Valor": int(registos_rnal["registo_partilhado_por_varios_anuncios"].sum())},
+        {"Indicador": "Registos com pelo menos um anúncio acima da capacidade RNAL", "Valor": int(registos_rnal["registo_com_pelo_menos_um_excesso"].sum())},
+        {"Indicador": "Registos com pelo menos uma review anterior ao registo", "Valor": int(registos_rnal["registo_com_pelo_menos_uma_review_anterior"].sum())},
+    ])
+    guardar_csv(resumo_registos, "22_resumo_registos_rnal_distintos.csv")
+
+    # Cruzamento descritivo dos dois sinais ao nível do anúncio. Não é
+    # aplicado teste de associação nem inferência estatística.
+    mask_ambos = mask_cap & mask_temp
+    conjunto_ambos = pd.DataFrame({
+        "possivel_excesso_lotacao": capacidade.loc[mask_ambos].gt(0),
+        "primeira_review_anterior": pd.to_numeric(
+            dados.loc[mask_ambos, "days_first_review_minus_rnal_registration"], errors="coerce"
+        ).lt(0),
+    })
+    cruzamento_sinais = pd.crosstab(
+        conjunto_ambos["possivel_excesso_lotacao"],
+        conjunto_ambos["primeira_review_anterior"],
+        dropna=False
+    ).reindex(index=[False, True], columns=[False, True], fill_value=0)
+    cruzamento_sinais.index = ["Sem possível excesso", "Com possível excesso"]
+    cruzamento_sinais.columns = ["Review não anterior", "Review anterior"]
+    cruzamento_sinais = cruzamento_sinais.reset_index(names="Indicador de lotação")
+    guardar_csv(cruzamento_sinais, "23_cruzamento_lotacao_cronologia.csv")
+
+    total_ambos = len(conjunto_ambos)
+    n_excesso = int(conjunto_ambos["possivel_excesso_lotacao"].sum()) if total_ambos else 0
+    n_anterior = int(conjunto_ambos["primeira_review_anterior"].sum()) if total_ambos else 0
+    n_ambos_sinais = int((conjunto_ambos["possivel_excesso_lotacao"] & conjunto_ambos["primeira_review_anterior"]).sum()) if total_ambos else 0
+    resumo_cruzamento_sinais = pd.DataFrame([
+        {"Indicador": "Anúncios com ambos os indicadores comparáveis", "Valor": total_ambos},
+        {"Indicador": "Com possível excesso de lotação", "Valor": n_excesso},
+        {"Indicador": "Com primeira review anterior ao registo", "Valor": n_anterior},
+        {"Indicador": "Com os dois sinais simultaneamente", "Valor": n_ambos_sinais},
+        {"Indicador": "Percentagem com os dois sinais (%)", "Valor": round(n_ambos_sinais / total_ambos * 100, 2) if total_ambos else np.nan},
+    ])
+    guardar_csv(resumo_cruzamento_sinais, "24_resumo_cruzamento_lotacao_cronologia.csv")
+
+    # -----------------------------------------------------------------
+    # 6. Validação e relatório
+    # -----------------------------------------------------------------
+    titulo("6. Validação final e atualização do relatório")
+
+    hash_depois = hash_ficheiro(FICHEIRO_ENTRADA)
+    if hash_antes != hash_depois:
+        raise RuntimeError(
+            "O hash de 4_ready.csv mudou durante a execução. "
+            "Interrompido para sinalizar possível alteração do ficheiro."
+        )
+    if len(dados) != n or (ids_entrada is not None and not dados["id"].equals(ids_entrada)):
+        raise RuntimeError("A validação de linhas/IDs falhou.")
+
+    n_cap = int(mask_cap.sum())
+    n_temp = int(mask_temp.sum())
+    n_review_anterior = int(dados["temporal_comparison"].eq(
+        "primeira_review_anterior_ao_registo"
+    ).sum())
+    pct_review_anterior = (n_review_anterior / n_temp * 100) if n_temp else np.nan
+
+    capacidade_mediana = stats_cap["mediana"]
+    temporal_mediana = stats_temp["mediana"]
+
+    conteudo = f"""
+    <h3>Âmbito e integridade dos dados</h3>
+    <p>A etapa 6 analisou {n:,} anúncios e {len(dados.columns)} variáveis a partir de
+    <code>4_ready.csv</code>. A entrada foi utilizada apenas para leitura. A validação
+    SHA-256 confirmou que o ficheiro não foi alterado durante a execução.</p>
+
+    <h3>Comparação de capacidade Airbnb–RNAL</h3>
+    <p>Foram comparados {n_cap:,} anúncios com valores de capacidade disponíveis.
+    A diferença corresponde a <strong>accommodates − rnal_NrUtentes</strong>:
+    valores negativos indicam capacidade Airbnb inferior à registada no RNAL;
+    valores positivos indicam capacidade Airbnb superior. A mediana da diferença
+    foi {formato_numero(capacidade_mediana, 1)} hóspedes.</p>
+    {tabela_html(resumo_capacidade)}
+    <p><img src="resultados_lisboa_6/{grafico_cap}" alt="Comparação de capacidade" style="max-width:100%;height:auto;"></p>
+    <p><img src="resultados_lisboa_6/{grafico_hist_cap}" alt="Distribuição da diferença de capacidade" style="max-width:100%;height:auto;"></p>
+    <p>As tabelas por bairro, tipologia e dimensão do anfitrião encontram-se nos ficheiros
+    CSV exportados. Não foram removidas diferenças extremas.</p>
+
+    <h3>Comparação temporal</h3>
+    <p>Foram comparáveis {n_temp:,} anúncios. Em {n_review_anterior:,} casos,
+    a primeira review disponível é anterior à data de registo RNAL ({formato_numero(pct_review_anterior, 2)}%
+    dos casos temporalmente comparáveis). A mediana de
+    <code>first_review − DataRegisto</code> foi {formato_numero(temporal_mediana, 1)} dias.</p>
+    {tabela_html(resumo_temporal)}
+    <p><img src="resultados_lisboa_6/{grafico_temp}" alt="Distribuição temporal" style="max-width:100%;height:auto;"></p>
+    <p><strong>Limitação de interpretação:</strong> <code>first_review</code> é a data da
+    primeira avaliação observada no Airbnb, não necessariamente a data de publicação
+    do anúncio nem a data da primeira estadia. Uma review anterior ao registo RNAL é
+    um sinal para investigação, não prova de atividade ilegal ou de ausência de registo.</p>
+
+    <h3>Estado do cruzamento por grupos</h3>
+    <p>As tabelas apresentam contagens e percentagens calculadas dentro de cada grupo.
+    Isto permite comparar a composição dos estados de cruzamento entre bairros,
+    tipologias, tipos de unidade, dimensão dos anfitriões e a flag operacional de hotel.</p>
+    {tabela_html(tabelas_join['Bairro'].head(10))}
+    <p><img src="resultados_lisboa_6/{grafico_join}" alt="Estados do cruzamento por bairro" style="max-width:100%;height:auto;"></p>
+
+    <h3>Lotação por modalidade RNAL</h3>
+    <p>A tabela segmenta os anúncios com capacidade comparável pela modalidade registada no RNAL.
+    A taxa é calculada ao nível do anúncio; o número de registos RNAL distintos é apresentado
+    para tornar visível a partilha de um mesmo registo por vários anúncios.</p>
+    {tabela_html(por_modalidade)}
+
+    <h3>Análise complementar por registo RNAL distinto</h3>
+    <p>Esta perspetiva conta cada chave RNAL uma única vez. Um registo é considerado partilhado
+    quando está associado a mais de um anúncio. Os indicadores de excesso e cronologia significam
+    que pelo menos um dos anúncios associados apresenta o respetivo sinal; não significam que
+    todos os anúncios ou o estabelecimento físico tenham esse comportamento.</p>
+    {tabela_html(resumo_registos)}
+
+    <h3>Relação descritiva entre lotação e cronologia</h3>
+    <p>Foram cruzados os dois indicadores apenas nos anúncios em que ambas as comparações são
+    válidas. A tabela apresenta contagens, sem testes de hipótese, valores-p ou conclusões causais.</p>
+    {tabela_html(cruzamento_sinais)}
+    {tabela_html(resumo_cruzamento_sinais)}
+
+    <h3>Ficheiros produzidos</h3>
+    <p>Foram exportadas tabelas CSV de capacidade, cronologia, estados do cruzamento,
+    modalidade RNAL, registos RNAL distintos e cruzamento descritivo dos dois sinais,
+    bem como 4 gráficos PNG, para a pasta
+    <code>resultados_lisboa_6</code>. A etapa não efetuou imputação, eliminação de
+    registos, alteração de variáveis ou novo cruzamento de bases de dados.</p>
+    <p><strong>Integridade:</strong> {n:,} linhas preservadas; hash SHA-256 da entrada
+    inalterado; relatório atualizado em {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}.</p>
+    """
+
+    adicionar_secao_relatorio(
+        "Etapa 6 — Análise comparativa", conteudo
+    )
+
+    # Confirma marcadores únicos e preservação do histórico das etapas anteriores.
+    relatorio = FICHEIRO_RELATORIO.read_text(encoding="utf-8")
+    if relatorio.count(MARCADOR_INICIO) != 1 or relatorio.count(MARCADOR_FIM) != 1:
+        raise RuntimeError("Os marcadores da etapa 6 não ficaram únicos no relatório.")
+    for marcador in [
+        "<!-- BEGIN ETAPA 3 JOIN -->", "<!-- END ETAPA 3 JOIN -->",
+        "<!-- BEGIN ETAPA 4 TRANSFORM -->", "<!-- END ETAPA 4 TRANSFORM -->",
+        "<!-- BEGIN ETAPA 5 DESCRIBE -->", "<!-- END ETAPA 5 DESCRIBE -->",
+    ]:
+        if marcador not in relatorio:
+            raise RuntimeError(f"O relatório perdeu o marcador anterior: {marcador}")
+
+    print(f"\nRegistos analisados: {n:,}")
+    print(f"Comparações de capacidade: {n_cap:,}")
+    print(f"Comparações temporais: {n_temp:,}")
+    print(f"Reviews anteriores ao registo RNAL: {n_review_anterior:,} ({formato_numero(pct_review_anterior, 2)}%)")
+    print(f"Hash da entrada preservado: {hash_antes == hash_depois}")
+    print(f"Resultados: {PASTA_RESULTADOS}")
+    print(f"Relatório atualizado: {FICHEIRO_RELATORIO}")
+    print("Etapa 6 concluída com sucesso.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as erro:
+        print(f"\nERRO NA ETAPA 6: {erro}", file=sys.stderr)
+        raise
