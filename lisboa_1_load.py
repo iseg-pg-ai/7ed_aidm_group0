@@ -112,12 +112,13 @@ cols_to_keep = ["id",
                 "last_review",
                 "availability_365",
                 "number_of_reviews_ltm",
+                "minimum_nights",
                 "property_type",
                 "name",
                 "latitude",
                 "longitude",
                 "host_is_superhost",
-                "review_scores_rating",
+                "review_scores_rating"
                 ]
 
 print(f"Primeiras 10 linhas das colunas selecionadas:")
@@ -139,6 +140,7 @@ tipos = {"id": "identificador",
         "last_review": "data (temporal)",
         "availability_365": "contagem",
         "number_of_reviews_ltm": "contagem",
+        "minimum_nights": "contagem",
         "property_type": "categoria",
         "name": "texto livre",
         "latitude": "medida",

@@ -285,8 +285,14 @@ gravar_parte("6_encontrados_por_zona.png", eixos["zonas"])
 gravar_parte("7_duas_maneiras_de_contar.png", eixos["votos"])
 gravar_parte("8_estados_por_faixa.png", eixos["estados"])
 
+# --- noites mínimas (titulo provisorio)
+
+titulo("noites mínimas")
+
+print(dj["minimum_nights"].describe().round(2))
+print(dj["minimum_nights"].isna().sum())
 # Mostrar a janela com os quatro painéis. Um só plt.show(), no fim do ficheiro
-plt.show()
+# plt.show()
 
 
 
