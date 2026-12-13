@@ -1,6 +1,7 @@
 import pandas as pd
 import numpy as np
 from pathlib import Path
+from sklearn.preprocessing import StandardScaler, MinMaxScaler
 
 pd.set_option("display.max_columns", None)   # mostrar todas as colunas, sem "..."
 pd.set_option("display.width", 500)          # deixar a linha ir até 250 caracteres
@@ -221,15 +222,23 @@ print(dj.shape)
 
 titulo("Tipo de alojamento em colunas 0/1")
 
+# Mostra uma vez como uma categoria vira números (técnica da aula 4, "one hot encoding").
+# Faz-se numa tabela à parte: o dj não muda, porque os gráficos e as contas usam o room_type em texto.
+
 # Criar mini dataframe apenas com id e tipo de quarto
 id_room_type = pd.DataFrame({"id": dj["id"], "room_type": dj["room_type"]})
 
-# Aplicar one hot encoding
+# Aplicar one hot encoding: uma coluna por tipo de alojamento, com 1 na coluna do tipo do anúncio e 0 nas outras.
+# dtype=int: escreve 1/0 em vez de True/False.
+# Deve dar (17153, 5): o id e uma coluna para cada um dos 4 tipos.
 id_room_type_dummies = pd.get_dummies(id_room_type, columns=["room_type"], dtype=int)
 print(id_room_type_dummies.sample(10, random_state=42))
 print(id_room_type_dummies.shape)
 
-# Calcular médias sem a coluna id
+# Calcular médias sem a coluna id.
+# A média de uma coluna 1/0 é a parte dos anúncios que têm 1; vezes 100 dá a percentagem.
+# Multiplica-se antes de arredondar: ao contrário, os tipos pequenos davam 0.
+# Com os nossos dados: 75,08% casa inteira, 23,72% quarto privado, 0,72% quarto de hotel, 0,48% quarto partilhado.
 print()
 print("Médias calculadas por tipo de quarto:")
 print(((id_room_type_dummies.drop(columns="id").mean()) * 100).round(2))
@@ -239,6 +248,10 @@ print(((id_room_type_dummies.drop(columns="id").mean()) * 100).round(2))
 
 titulo("Códigos por ordem às faixas")
 
+# Dá a cada faixa um número pela sua ordem, numa coluna nova (host_band_cod); o host_band fica igual.
+# .cat.codes usa a ordem com que o pd.cut criou as faixas: 1 → 0, 2 a 5 → 1, 6 a 20 → 2, mais de 20 → 3.
+# Serve para faixas porque têm ordem: 3 é mesmo "maior" do que 0. Para categorias sem ordem (como a freguesia) não serviria.
+# Com os nossos dados: 3668 / 4412 / 5258 / 3815 anúncios, os mesmos números das faixas.
 dj["host_band_cod"] = dj["host_band"].cat.codes
 print(dj["host_band_cod"].value_counts(sort=False))
 
@@ -246,14 +259,49 @@ print(dj["host_band_cod"].value_counts(sort=False))
 
 titulo("Trocar cada freguesia pela média do preço (target encoding)")
 
-# Calcular a médiapor freguesia
+# A freguesia não tem ordem, por isso não leva códigos 0, 1, 2…; em vez disso, cada freguesia
+# é trocada por um número que diz alguma coisa: o preço médio dos seus anúncios.
+
+# Calcular a média do preço por freguesia: uma série com 24 linhas, uma por freguesia.
+# Usa o price_estat, o preço sem os bloqueios (feito no Clean).
 freguesia_preco_media = dj.groupby("neighbourhood_cleansed_ok")["price_estat"].mean()
 
-# Aplicar target enconding
+# Aplicar target encoding: o .map() procura a freguesia de cada anúncio na série acima e escreve a média dela numa coluna nova.
+# Todos os anúncios da mesma freguesia ficam com o mesmo número (Santa Maria Maior: 201,73; Beato: 104,68).
+# Até os anúncios sem preço recebem a média da sua freguesia, por isso deve dar 0 vazios.
 dj["freg_preco_medio"] = dj["neighbourhood_cleansed_ok"].map(freguesia_preco_media)
 print(dj["freg_preco_medio"].isna().sum())
 
+# Ver as primeiras linhas lado a lado: dois anúncios de Santa Maria Maior, a 120 € e a 440 €, têm os dois 201,73.
 print(dj[["freg_preco_medio", "neighbourhood_cleansed_ok", "price_estat"]].head())
+
+
+# --- Pôr o preço numa escala comum --- 
+
+titulo("Pôr o preço numa escala comum")
+
+# Duas maneiras de pôr o preço numa escala comum (técnica da aula 4), em duas colunas novas; o price_estat fica igual.
+# dj[["price_estat"]] leva [[ ]]: o sklearn quer receber uma tabela, mesmo com uma só coluna.
+# .ravel() "achata" a tabela de uma coluna que o sklearn devolve, para caber numa coluna do dj.
+# Os preços vazios continuam vazios nas colunas novas.
+
+# StandardScaler: a cada preço tira a média e divide pelo desvio-padrão. Fica com média 0 e desvio-padrão 1;
+# price_z = 2 quer dizer "2 desvios-padrão acima da média". Com os nossos dados vai de -1,21 a 23,15.
+dj["price_z"] = StandardScaler().fit_transform(dj[["price_estat"]]).ravel()
+
+# MinMaxScaler: o preço mais baixo fica 0, o mais alto fica 1, os outros ficam no meio.
+# Com os nossos dados a mediana fica em 0,04: o anúncio de 3191 € puxa quase todos os preços para perto de 0.
+dj["price_01"] = MinMaxScaler().fit_transform(dj[["price_estat"]]).ravel()
+
+# Qual escolhia: o price_z. Com preços tão desiguais, o price_01 deixa mais de 90% dos anúncios entre 0 e 0,1
+# e quase não os distingue; o price_z não fica preso a um só preço extremo.
+# Nos gráficos e nos slides usa-se sempre o preço em euros; estas colunas ficam prontas para as cadeiras seguintes.
+
+# Resumo das três colunas lado a lado (contagem, média, desvio-padrão, mínimo, quartis, máximo).
+print(dj[["price_estat", "price_z", "price_01"]].describe().round(2))
+print()
+print("Nº de vazios nas colunas:")
+print((dj[["price_estat", "price_z", "price_01"]].isna().sum()))
 
 
 # --- Gravar nova tabela em ficheiro csv ---
@@ -262,8 +310,9 @@ titulo("Gravar nova tabela em ficheiro csv")
 
 # Gravar a tabela dos anúncios (dj), não a dos registos: é esta que o Describe e o Compare leem.
 # index=False: não grava o índice (0, 1, 2...); sem isto, ao ler o ficheiro aparecia uma coluna a mais, "Unnamed: 0".
-# Deve dar 17153 linhas (no Transform nenhuma linha sai) e 47 colunas: as 43 do Join e 4 novas
-# (host_n, host_band, dif_capacidade, superhost_sim).
+# Deve dar 17153 linhas (no Transform nenhuma linha sai) e 52 colunas: as 44 do Join e 8 novas
+# (host_n, host_band, dif_capacidade, superhost_sim, host_band_cod, freg_preco_medio, price_z, price_01).
+# A tabela das colunas 0/1 do tipo de alojamento (id_room_type_dummies) não entra: fica só neste script.
 
 print(f"Tabela a gravar: {dj.shape}")
 dj.to_csv(DATA / "4_ready.csv", index=False)
