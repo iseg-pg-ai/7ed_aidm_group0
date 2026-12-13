@@ -2,8 +2,8 @@ import pandas as pd
 import numpy as np
 from pathlib import Path
 
-# pd.set_option("display.max_columns", None)   # mostrar todas as colunas, sem "..."
-# pd.set_option("display.width", 500)          # deixar a linha ir até 250 caracteres
+pd.set_option("display.max_columns", None)   # mostrar todas as colunas, sem "..."
+pd.set_option("display.width", 500)          # deixar a linha ir até 250 caracteres
 
 DATA = Path(__file__).parent / "data"
 
@@ -216,6 +216,44 @@ dj["superhost_sim"] = dj["host_is_superhost"].map({"t":1, "f":0})
 print(dj["superhost_sim"].value_counts())
 print(f"Percentagem de superhosts: {dj["superhost_sim"].mean().round(3) * 100:.2f}%")
 print(dj.shape)
+
+# --- Tipo de alojamento em colunas 0/1 ---
+
+titulo("Tipo de alojamento em colunas 0/1")
+
+# Criar mini dataframe apenas com id e tipo de quarto
+id_room_type = pd.DataFrame({"id": dj["id"], "room_type": dj["room_type"]})
+
+# Aplicar one hot encoding
+id_room_type_dummies = pd.get_dummies(id_room_type, columns=["room_type"], dtype=int)
+print(id_room_type_dummies.sample(10, random_state=42))
+print(id_room_type_dummies.shape)
+
+# Calcular médias sem a coluna id
+print()
+print("Médias calculadas por tipo de quarto:")
+print(((id_room_type_dummies.drop(columns="id").mean()) * 100).round(2))
+
+
+# --- Códigos por ordem às faixas ---
+
+titulo("Códigos por ordem às faixas")
+
+dj["host_band_cod"] = dj["host_band"].cat.codes
+print(dj["host_band_cod"].value_counts(sort=False))
+
+# --- Trocar cada freguesia pela média do preço (target encoding) ---
+
+titulo("Trocar cada freguesia pela média do preço (target encoding)")
+
+# Calcular a médiapor freguesia
+freguesia_preco_media = dj.groupby("neighbourhood_cleansed_ok")["price_estat"].mean()
+
+# Aplicar target enconding
+dj["freg_preco_medio"] = dj["neighbourhood_cleansed_ok"].map(freguesia_preco_media)
+print(dj["freg_preco_medio"].isna().sum())
+
+print(dj[["freg_preco_medio", "neighbourhood_cleansed_ok", "price_estat"]].head())
 
 
 # --- Gravar nova tabela em ficheiro csv ---
