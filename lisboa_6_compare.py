@@ -265,6 +265,32 @@ ax.legend(title="Estado da licença", bbox_to_anchor=(1.01, 1), loc="upper left"
 fig.tight_layout(w_pad=4, h_pad=3)
 
 
+# --- Os anúncios que dizem estar isentos de registo pedem estadias longas
+
+titulo("Os anúncios que dizem estar isentos de registo pedem estadias longas")
+
+# Definir um número mínimo de noites para a máscara
+estadia_longa = dj["minimum_nights"] >= 28
+dj["estadia_longa"] = estadia_longa
+# Sample com a máscara (estadia 28 dias no mínimo) aplicada:
+print(f"Uma amostra de anúncios que exigem estadias longas (mais de 28 dias):")
+print(dj[estadia_longa][["minimum_nights"]].sample(10, random_state=42))
+# Contagem de verdadeiros e falsos (anúncios vazios dão sempre False)
+print(f"Contagem de vazios na coluna minimum_nights: {dj["minimum_nights"].isna().sum()}")
+print()
+print(estadia_longa.value_counts())
+# Agrupar resultados por estad da licença
+estadia_longa_estados = dj.groupby("estado").agg(
+    num_anuncios = ("id", "count"),
+    mediana = ("minimum_nights", "median"),
+    longos = ("estadia_longa", "sum"),
+    percentagem = ("estadia_longa", "mean")
+)
+print()
+print(estadia_longa_estados)
+
+
+
 # --- Gravar os gráficos em imagens, para os slides ---
 
 from matplotlib.transforms import Bbox
@@ -285,12 +311,6 @@ gravar_parte("6_encontrados_por_zona.png", eixos["zonas"])
 gravar_parte("7_duas_maneiras_de_contar.png", eixos["votos"])
 gravar_parte("8_estados_por_faixa.png", eixos["estados"])
 
-# --- noites mínimas (titulo provisorio)
-
-titulo("noites mínimas")
-
-print(dj["minimum_nights"].describe().round(2))
-print(dj["minimum_nights"].isna().sum())
 # Mostrar a janela com os quatro painéis. Um só plt.show(), no fim do ficheiro
 # plt.show()
 
