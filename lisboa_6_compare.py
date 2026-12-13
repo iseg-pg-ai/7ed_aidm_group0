@@ -289,6 +289,48 @@ estadia_longa_estados = dj.groupby("estado").agg(
 print()
 print(estadia_longa_estados)
 
+# --- Que colunas de números andam juntas (correlação) ---
+
+titulo("Que colunas de números andam juntas (correlação)")
+
+cols = ["price_estat", "accommodates", "availability_365",
+         "number_of_reviews_ltm", "host_n", "review_scores_rating",
+           "minimum_nights", "superhost_sim"]
+
+
+print("Pearson:")
+print(dj[cols].corr().round(2))
+print()
+print("Spearman:")
+print(dj[cols].corr(method="spearman").round(2))
+
+# Dividir número de hóspedes em bandas
+
+dj["classe_hospedes"] = pd.cut(dj["accommodates"],
+                        bins = [1, 3, 5, 7, 9, np.inf],
+                        labels =["1-2", "3-4", "5-6", "7-8", "9 ou mais"],
+                        right=False)
+
+preco_por_classe = dj.groupby("classe_hospedes").agg(
+    num_anuncios = ("price_estat", "count"),
+    media = ("price_estat", "mean"),
+    mediana = ("price_estat", "median")
+)
+
+print()
+print("O preço visto por classe:")
+print(preco_por_classe.round(2))
+
+# Correlação entre bandas de hóspedes e preço
+print("Correlação Spearman entre bandas de hóspedes e preço:")
+bandas_hospedes = dj["classe_hospedes"].cat.codes
+print(dj["price_estat"].corr(bandas_hospedes, method="spearman").round(2))
+
+# A posição de cada classe (0 a 4), com o mesmo índice da tabela, para o pandas emparelhar as linhas
+index_ajustado = pd.Series(range(len(preco_por_classe)), index=preco_por_classe.index)
+print("Correlação Spearman entre bandas de hóspedes e medianas da tabela preço-por-classe:")
+print(preco_por_classe["mediana"].corr(index_ajustado, method="spearman"))
+print()
 
 
 # --- Gravar os gráficos em imagens, para os slides ---
@@ -311,8 +353,119 @@ gravar_parte("6_encontrados_por_zona.png", eixos["zonas"])
 gravar_parte("7_duas_maneiras_de_contar.png", eixos["votos"])
 gravar_parte("8_estados_por_faixa.png", eixos["estados"])
 
+# --- Gráficos das correlações (numa segunda janela) ---
+
+# Nomes curtos em português para os eixos, pela mesma ordem de cols
+nomes = ["preço", "hóspedes", "dias livres no ano", "comentários 12 meses",
+         "anúncios do anfitrião", "nota", "noites mínimas", "superhost"]
+
+fig_corr, (ax_pontos, ax_calor) = plt.subplots(1, 2, figsize=(17, 7))
+
+# Gráfico de pontos: preço contra hóspedes. Um ponto por anúncio.
+# alpha=0.15: pontos transparentes; onde há muitos uns em cima dos outros fica mais escuro
+ax_pontos.scatter(dj["accommodates"], dj["price_estat"], s=8, alpha=0.15)
+# A mediana do preço para cada nº de hóspedes, como uma linha por cima dos pontos
+mediana_por_hospedes = dj.groupby("accommodates")["price_estat"].median()
+ax_pontos.plot(mediana_por_hospedes.index, mediana_por_hospedes.values,
+               color="tab:red", marker="o", label="mediana do preço")
+ax_pontos.set_ylim(0, 1000)   # só até 1 000 €, para se ver a maioria (os 36 acima ficam fora do desenho)
+ax_pontos.set_title("Preço contra nº de hóspedes (Spearman 0,61)")
+ax_pontos.set_xlabel("Nº de hóspedes")
+ax_pontos.set_ylabel("Preço por noite (€)")
+ax_pontos.legend(loc="upper left")
+
+# Heat map: a tabela de Spearman pintada. Vermelho = sobem juntas, azul = uma sobe e a outra desce
+spearman = dj[cols].corr(method="spearman")
+imagem = ax_calor.imshow(spearman, cmap="coolwarm", vmin=-1, vmax=1)
+ax_calor.set_xticks(range(len(nomes)), nomes, rotation=45, ha="right")
+ax_calor.set_yticks(range(len(nomes)), nomes)
+# Escrever o número dentro de cada quadrado
+for linha in range(len(nomes)):
+    for coluna in range(len(nomes)):
+        ax_calor.text(coluna, linha, f"{spearman.iloc[linha, coluna]:.2f}", ha="center", va="center")
+ax_calor.set_title("Correlação de Spearman entre as colunas de números")
+fig_corr.colorbar(imagem, ax=ax_calor)      # a barra ao lado que diz que cor é que número
+
+fig_corr.tight_layout(w_pad=4)
+
+# Gravar cada painel numa imagem à parte (a mesma ideia do gravar_parte, mas para esta janela)
+for nome, painel in [("9_preco_contra_hospedes.png", ax_pontos),
+                     ("10_mapa_de_correlacoes.png", ax_calor)]:
+    caixa = painel.get_tightbbox().transformed(fig_corr.dpi_scale_trans.inverted())
+    fig_corr.savefig(FIGURAS / nome, bbox_inches=caixa.padded(0.1), dpi=150)
+
+# --- Gráfico: o preço por classe de hóspedes (numa terceira janela) ---
+
+fig_classes, ax_classes = plt.subplots(figsize=(9, 6))
+
+# Uma caixa por classe, com os preços dos anúncios dessa classe (só os que têm preço)
+classes = preco_por_classe.index
+precos_por_classe = [dj.loc[dj["classe_hospedes"] == c, "price_estat"].dropna() for c in classes]
+
+# showfliers=False: não desenhar os pontos dos preços extremos, para as caixas não ficarem espalmadas
+ax_classes.boxplot(precos_por_classe, tick_labels=classes, showfliers=False)
+
+# A mediana de cada classe escrita por cima da sua caixa
+for posicao, mediana in enumerate(preco_por_classe["mediana"], start=1):
+    ax_classes.text(posicao, mediana, f"{mediana:.0f} €", ha="center", va="bottom",
+                    color="tab:orange", fontweight="bold")
+
+# O nº de anúncios de cada classe, por baixo do nome
+ax_classes.set_xticks(range(1, len(classes) + 1),
+                      [f"{c}\n(n = {n})" for c, n in zip(classes, preco_por_classe["num_anuncios"])])
+ax_classes.set_title("Preço por noite, por nº de hóspedes")
+ax_classes.set_xlabel("Nº de hóspedes")
+ax_classes.set_ylabel("Preço por noite (€)")
+
+fig_classes.tight_layout()
+fig_classes.savefig(FIGURAS / "11_preco_por_classe_de_hospedes.png", dpi=150)
+
+# --- As classes de hóspedes contadas de duas maneiras (numa quarta janela) ---
+
+# As duas correlações, para escrever nos títulos 
+rho_anuncios = dj["price_estat"].corr(bandas_hospedes, method="spearman")
+rho_medianas = preco_por_classe["mediana"].corr(index_ajustado, method="spearman")
+texto_anuncios = f"{rho_anuncios:.2f}".replace(".", ",")
+texto_medianas = f"{rho_medianas:.2f}".replace(".", ",")
+
+fig_sonia, (ax_medianas, ax_anuncios) = plt.subplots(1, 2, figsize=(14, 6), sharey=True)
+posicoes = np.arange(len(preco_por_classe))       # 0, 1, 2, 3, 4: uma posição por classe
+
+# Esquerda: só as 5 medianas, com o valor escrito por cima de cada ponto
+ax_medianas.plot(posicoes, preco_por_classe["mediana"], color="tab:red", marker="o", markersize=10, linewidth=2.5)
+for x, mediana in zip(posicoes, preco_por_classe["mediana"]):
+    ax_medianas.text(x, mediana + 25, f"{mediana:.0f} €", ha="center", color="tab:red", fontweight="bold")
+ax_medianas.set_title(f"Só as 5 medianas\nSpearman = {texto_medianas}", fontsize=13)
+
+# Direita: um ponto por anúncio. Cada ponto é empurrado um pouco para o lado, ao acaso,
+# para os pontos da mesma classe não ficarem todos numa só linha vertical
+sorteio = np.random.default_rng(0)                # sempre o mesmo sorteio, para o desenho não mudar
+for x, classe in zip(posicoes, preco_por_classe.index):
+    precos = dj.loc[dj["classe_hospedes"] == classe, "price_estat"].dropna()
+    ax_anuncios.scatter(x + sorteio.uniform(-0.3, 0.3, len(precos)), precos, s=5, alpha=0.08, color="tab:blue")
+ax_anuncios.plot(posicoes, preco_por_classe["mediana"], color="tab:red", marker="o", markersize=10,
+                 linewidth=2.5, label="mediana")
+total = preco_por_classe["num_anuncios"].sum()
+ax_anuncios.set_title(f"Os {total} anúncios, um ponto cada\nSpearman = {texto_anuncios}", fontsize=13)
+ax_anuncios.legend(loc="upper left")
+
+# O que é igual nos dois painéis: nomes das classes com o n, eixo do preço até 1 000 €
+for ax in (ax_medianas, ax_anuncios):
+    ax.set_xticks(posicoes, [f"{c}\n(n = {n})" for c, n in zip(preco_por_classe.index, preco_por_classe["num_anuncios"])])
+    ax.set_xlabel("Nº de hóspedes")
+    ax.set_ylim(0, 1000)
+    ax.grid(axis="y", alpha=0.3)
+ax_medianas.set_ylabel("Preço por noite (€)")
+
+acima_de_1000 = (dj["price_estat"] > 1000).sum()
+fig_sonia.suptitle("Preço e classes de hóspedes: a mesma subida, contada de duas maneiras", fontsize=15)
+fig_sonia.text(0.5, 0.005, f"Preços acima de 1 000 € ({acima_de_1000} anúncios) ficam fora do desenho.",
+               ha="center", fontsize=9, color="gray")
+fig_sonia.tight_layout(rect=(0, 0.03, 1, 1))
+fig_sonia.savefig(FIGURAS / "12_classes_de_hospedes_duas_maneiras.png", dpi=150)
 # Mostrar a janela com os quatro painéis. Um só plt.show(), no fim do ficheiro
-# plt.show()
+
+plt.show()
 
 
 
