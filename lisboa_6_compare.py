@@ -113,6 +113,16 @@ print(f"v: {v:.2f}")
 print(f"esperadas: {esperadas.min():.2f}")
 print(f"qui: {qui2:.2f}")
 
+# O valor-p: a probabilidade de ver uma tabela tão afastada da esperada se a faixa não tivesse
+# ligação nenhuma com "encontrado". Sai minúsculo (2,16 × 10⁻³⁷), por isso imprime-se em
+# formato científico (:.2e); com :.2f apareceria 0.00.
+# Com 17 153 anúncios, quase qualquer diferença dá um p minúsculo: o p diz que a ligação existe,
+# o V (0,10) diz que é fraca. Vai para o anexo, só como indicação, porque os anúncios do mesmo
+# anfitrião não são independentes uns dos outros (o teste supõe que são).
+print(f"p: {p:.2e}")
+# Graus de liberdade = (linhas − 1) × (colunas − 1) = (4 − 1) × (2 − 1) = 3
+print(f"graus: {graus}")
+
 
 # --- Porque é que a última barra desce (a nota por baixo do gráfico principal) ---
 
@@ -270,10 +280,10 @@ fig.tight_layout(w_pad=4, h_pad=3)
 titulo("Os anúncios que dizem estar isentos de registo pedem estadias longas")
 
 # Definir um número mínimo de noites para a máscara
-estadia_longa = dj["minimum_nights"] >= 28
+estadia_longa = dj["minimum_nights"] >= 30
 dj["estadia_longa"] = estadia_longa
-# Sample com a máscara (estadia 28 dias no mínimo) aplicada:
-print(f"Uma amostra de anúncios que exigem estadias longas (mais de 28 dias):")
+# Sample com a máscara (estadia 30 dias no mínimo) aplicada:
+print(f"Uma amostra de anúncios que exigem estadias longas (mais de 30 dias):")
 print(dj[estadia_longa][["minimum_nights"]].sample(10, random_state=42))
 # Contagem de verdadeiros e falsos (anúncios vazios dão sempre False)
 print(f"Contagem de vazios na coluna minimum_nights: {dj["minimum_nights"].isna().sum()}")
@@ -316,7 +326,6 @@ preco_por_classe = dj.groupby("classe_hospedes").agg(
     media = ("price_estat", "mean"),
     mediana = ("price_estat", "median")
 )
-
 print()
 print("O preço visto por classe:")
 print(preco_por_classe.round(2))
@@ -332,6 +341,64 @@ print("Correlação Spearman entre bandas de hóspedes e medianas da tabela pre�
 print(preco_por_classe["mediana"].corr(index_ajustado, method="spearman"))
 print()
 
+# --- os quatro estados lado a lado ---
+
+titulo("os quatro estados lado a lado")
+
+estados_por_anuncio = dj.groupby("estado").agg(
+    num_anuncios = ("id", "count"),
+    pct_superhost = ("superhost_sim", "mean"),
+    nota_mediana = ("review_scores_rating", "median"),
+    com_nota = ("review_scores_rating", "count")
+)
+estados_por_anuncio["pct_superhost"] = (estados_por_anuncio["pct_superhost"] * 100).round(2)
+
+print("Estados por anúncio:")
+print(estados_por_anuncio)
+
+# --- A força de cada fator (V de Cramér para vários fatores, anexo) ---
+
+titulo("Que fator está mais ligado a 'encontrado no registo' (V de Cramér)")
+
+# A mesma conta do V lá de cima, agora dentro de uma função, para a repetir com vários fatores.
+# Recebe duas colunas, faz a tabela cruzada e devolve o V (0 = nenhuma ligação, 1 = ligação total)
+# e o nº de anúncios que entraram na tabela (a crosstab deixa de fora as linhas com vazios).
+def v_de_cramer(coluna_a, coluna_b):
+    tabela = pd.crosstab(coluna_a, coluna_b)
+    qui2, p, graus, esperadas = chi2_contingency(tabela, correction=False)
+    n = tabela.values.sum()
+    menor = min(tabela.shape) - 1
+    return np.sqrt(qui2 / (n * menor)), n
+
+# O preço em 4 grupos com o mesmo nº de anúncios cada (quartis): qcut corta pelos quartis.
+# Os 2 178 anúncios sem preço ficam de fora, por isso aqui n = 14 975
+quartis_preco = pd.qcut(dj["price_estat"], 4)
+
+fatores = {
+    "faixa do anfitrião": dj["host_band"],
+    "quartis de preço": quartis_preco,
+    "zona (6 freguesias + outras)": dj["zona"],
+    "tipo de alojamento": dj["room_type"],
+}
+
+# Um V por fator, sempre contra a mesma coluna em_lisboa
+resultados = {}
+for nome, coluna in fatores.items():
+    v_fator, n_fator = v_de_cramer(coluna, dj["em_lisboa"])
+    resultados[nome] = {"V": round(v_fator, 2), "n": n_fator}
+
+# Do mais forte para o mais fraco. Esperado: preço 0,17 | zona 0,17 | tipo 0,15 | faixa 0,10
+ranking = pd.DataFrame(resultados).T.sort_values("V", ascending=False)
+ranking["n"] = ranking["n"].astype(int)       # o .T deixa o n com casas decimais (14975.0); assim fica inteiro
+print(ranking)
+print()
+
+# A faixa do anfitrião separada por tipo de alojamento: a ligação é fraca nas casas inteiras
+# (0,10) e quase três vezes mais forte nos quartos privados (0,29)
+for tipo in ["Entire home/apt", "Private room"]:
+    so_este_tipo = dj["room_type"] == tipo
+    v_tipo, n_tipo = v_de_cramer(dj.loc[so_este_tipo, "host_band"], dj.loc[so_este_tipo, "em_lisboa"])
+    print(f"Faixa do anfitrião, só {tipo}: V = {v_tipo:.2f} (n = {n_tipo})")
 
 # --- Gravar os gráficos em imagens, para os slides ---
 
@@ -463,6 +530,49 @@ fig_sonia.text(0.5, 0.005, f"Preços acima de 1 000 € ({acima_de_1000} anúnci
                ha="center", fontsize=9, color="gray")
 fig_sonia.tight_layout(rect=(0, 0.03, 1, 1))
 fig_sonia.savefig(FIGURAS / "12_classes_de_hospedes_duas_maneiras.png", dpi=150)
+
+# --- Gráfico: encontrados no registo por faixa, casas inteiras contra quartos privados (quinta janela) ---
+
+# O V do passo 11 diz que a faixa conta pouco nas casas inteiras (0,10) e muito mais nos quartos
+# privados (0,29). Este gráfico mostra porquê: as mesmas barras do gráfico 5, mas separadas por tipo.
+tipos = {"Entire home/apt": "Casas inteiras", "Private room": "Quartos privados"}
+cores = {"Entire home/apt": "tab:blue", "Private room": "tab:orange"}
+
+fig_tipos, ax_tipos = plt.subplots(figsize=(10, 6))
+faixas = dj["host_band"].cat.categories           # "1", "2 a 5", "6 a 20", "mais de 20", por esta ordem
+posicoes_faixas = np.arange(len(faixas))           # 0, 1, 2, 3: uma posição por faixa
+largura = 0.38                                     # cada barra ocupa pouco menos de metade do espaço da faixa
+
+for i, (tipo, nome) in enumerate(tipos.items()):
+    so_este_tipo = dj[dj["room_type"] == tipo]
+    # Por faixa: a % de encontrados (média de True/False × 100) e o nº de anúncios
+    # observed=False: mostra as 4 faixas mesmo que alguma não tivesse anúncios deste tipo
+    por_faixa = so_este_tipo.groupby("host_band", observed=False)["em_lisboa"].agg(["mean", "count"])
+    percentagens = por_faixa["mean"] * 100
+
+    # A V deste tipo, escrita na legenda (com vírgula, à portuguesa)
+    v_tipo, n_tipo = v_de_cramer(so_este_tipo["host_band"], so_este_tipo["em_lisboa"])
+    rotulo = f"{nome} (n = {n_tipo}, V = {v_tipo:.2f})".replace(".", ",")
+
+    # A barra das casas fica à esquerda do centro da faixa, a dos quartos à direita
+    x = posicoes_faixas + (i - 0.5) * largura
+    ax_tipos.bar(x, percentagens, width=largura, color=cores[tipo], label=rotulo)
+
+    # A % por cima de cada barra e o nº de anúncios dentro dela, junto à base
+    for xi, pct, n_barra in zip(x, percentagens, por_faixa["count"]):
+        ax_tipos.text(xi, pct + 1, f"{pct:.0f} %", ha="center", va="bottom", fontweight="bold")
+        ax_tipos.text(xi, 2, f"n = {n_barra}", ha="center", va="bottom", fontsize=8, color="white")
+
+ax_tipos.set_xticks(posicoes_faixas, faixas)
+ax_tipos.set_xlabel("Nº de anúncios do anfitrião (faixa)")
+ax_tipos.set_ylabel("% de anúncios que correspondem a uma casa registada em Lisboa")
+ax_tipos.set_ylim(0, 100)
+ax_tipos.set_title("Nas casas inteiras a faixa quase não conta; nos quartos privados conta muito")
+ax_tipos.legend(loc="upper left")
+ax_tipos.grid(axis="y", alpha=0.3)
+
+fig_tipos.tight_layout()
+fig_tipos.savefig(FIGURAS / "33_encontrados_por_faixa_e_tipo.png", dpi=150)
 # Mostrar a janela com os quatro painéis. Um só plt.show(), no fim do ficheiro
 
 plt.show()
